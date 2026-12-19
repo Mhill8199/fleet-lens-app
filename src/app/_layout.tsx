@@ -27,7 +27,15 @@ export default function RootLayout() {
           options={{
             headerShown: true,
             title: 'Work Order',
-            headerBackTitle: 'Triage',
+            headerBackTitle: 'Work Orders',
+          }}
+        />
+        <Stack.Screen
+          name="new-work-order"
+          options={{
+            headerShown: true,
+            title: 'New Work Order',
+            headerBackTitle: 'Work Orders',
           }}
         />
       </Stack>

@@ -14,6 +14,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { ActiveTimerBanner } from '@/components/ActiveTimerBanner';
 import { BuildSpecCard } from '@/components/BuildSpecCard';
 import { CameraScannerModal } from '@/components/CameraScannerModal';
+import { HudPreviewCard } from '@/components/HudPreviewCard';
 import { CloseoutLineModal } from '@/components/CloseoutLineModal';
 import { DriveTimeCard } from '@/components/DriveTimeCard';
 import {
@@ -26,7 +27,10 @@ import { PartsRequestModal } from '@/components/PartsRequestModal';
 import { PartsRequestNeededModal } from '@/components/PartsRequestNeededModal';
 import type { TimeTagSelection } from '@/components/TimeTagSheet';
 import { useResponsive } from '@/hooks/useResponsive';
+import { lookupFault } from '@/data/demoFaults';
+import { advanceDiagnosis, completeDiagnosis } from '@/services/diagnosis';
 import {
+  chassisVinFor,
   createLineItemId,
   engineSerialFor,
   loadHudSettings,
@@ -111,6 +115,7 @@ export default function WorkOrderScreen() {
   const [hudSettings, setHudSettings] = useState<HudSettings>(DEFAULT_HUD_SETTINGS);
   const [summaryOpen, setSummaryOpen] = useState(false);
   const [driveMiles, setDriveMiles] = useState<DriveMilesRecord | null>(null);
+  const [prompt, setPrompt] = useState('');
 
   const activeJob = useMemo(
     () => jobs.find((job) => job.id === activeJobId) ?? jobs[0],
@@ -379,6 +384,52 @@ export default function WorkOrderScreen() {
     });
   };
 
+  const applyDiagnosis = (techText: string, endNow = false) => {
+    if (!activeJob) return;
+    const result = endNow
+      ? completeDiagnosis(activeJob, techText)
+      : advanceDiagnosis(activeJob, techText);
+    updateActiveJob({
+      logs: result.logs,
+      hudState: result.hudState,
+      diagnosticStepIndex: result.diagnosticStepIndex,
+      diagnosisComplete: result.diagnosisComplete,
+      suggestedRepairTitle: result.suggestedRepairTitle,
+    });
+    setPrompt('');
+  };
+
+  const persistJobPatch = async (patch: Partial<DiagnosticJob>) => {
+    if (!activeJob) return;
+    const nextJobs = jobs.map((job) =>
+      job.id === activeJob.id
+        ? { ...job, ...patch, updatedAt: new Date().toISOString() }
+        : job,
+    );
+    setJobs(nextJobs);
+    await saveJobStore({ activeJobId, jobs: nextJobs });
+  };
+
+  const handleCloseWorkOrder = async () => {
+    if (!activeJob) return;
+    if (activeEntry?.jobId === activeJob.id) {
+      const tracker = await jobOff();
+      applyTrackerState(tracker.entries, tracker.activeEntry);
+    }
+    await persistJobPatch({
+      status: 'closed',
+      closedAt: new Date().toISOString(),
+    });
+    router.replace('/');
+  };
+
+  const handleReopenWorkOrder = () => {
+    void persistJobPatch({
+      status: 'open',
+      closedAt: undefined,
+    });
+  };
+
   const handleConfirmCloseout = () => {
     if (!activeJob || !closeoutItem) return;
     const check = canCloseLineItem(closeoutItem, activeJob.invoiceParts ?? []);
@@ -416,6 +467,10 @@ export default function WorkOrderScreen() {
   const leftPaneWidth = Math.min(Math.round(width * 0.38), 420);
   const vehicleClocked = clockedOnto(null);
 
+  const matchedFault = activeJob.faultCode
+    ? lookupFault(activeJob.faultCode)
+    : undefined;
+
   const summaryCard = (
     <View style={styles.card}>
       <Text style={styles.brand}>
@@ -426,6 +481,26 @@ export default function WorkOrderScreen() {
       <Text style={styles.techBadge}>
         {displayNameBadgePrefix(hudSettings.workspaceMode)}: {techIdentity.authorName}
       </Text>
+      <Text style={styles.jobChipMeta}>
+        VIN {chassisVinFor(activeJob) || '—'}
+        {activeJob.mileage ? `  •  ${activeJob.mileage}` : ''}
+        {`  •  ${activeJob.status === 'closed' ? 'Closed' : 'Open'}`}
+      </Text>
+      {activeJob.complaint ? (
+        <Text style={styles.subtitle}>{activeJob.complaint}</Text>
+      ) : null}
+      {activeJob.faultCode ? (
+        <Text style={styles.jobChipMeta}>
+          Fault {activeJob.faultCode}
+          {matchedFault ? `  •  ${matchedFault.title}` : ''}
+        </Text>
+      ) : null}
+      <HudPreviewCard
+        step={activeJob.hudState.step}
+        spec={activeJob.hudState.spec}
+        nextHint={activeJob.hudState.next}
+        largeText={isTablet}
+      />
       <Text style={styles.subtitle}>
         Clock onto the whole vehicle or a line item. Job On clocks off the previous timer.
       </Text>
@@ -478,8 +553,20 @@ export default function WorkOrderScreen() {
           <Text style={styles.secondaryBtnText}>Quote / Billing Summary</Text>
         </TouchableOpacity>
       ) : null}
-      <TouchableOpacity onPress={() => router.push('/(tabs)')}>
-        <Text style={styles.backLink}>← Back to Triage</Text>
+      {activeJob.status === 'closed' ? (
+        <TouchableOpacity style={styles.secondaryBtn} onPress={handleReopenWorkOrder}>
+          <Text style={styles.secondaryBtnText}>Reopen Work Order</Text>
+        </TouchableOpacity>
+      ) : (
+        <TouchableOpacity
+          style={styles.closeLineBtn}
+          onPress={() => void handleCloseWorkOrder()}
+        >
+          <Text style={styles.closeLineBtnText}>Close Work Order</Text>
+        </TouchableOpacity>
+      )}
+      <TouchableOpacity onPress={() => router.push('/')}>
+        <Text style={styles.backLink}>← Back to Work Orders</Text>
       </TouchableOpacity>
     </View>
   );
@@ -637,6 +724,53 @@ export default function WorkOrderScreen() {
     </View>
   );
 
+  const triageCard = (
+    <View style={styles.card}>
+      <Text style={styles.sectionTitle}>Live triage</Text>
+      {activeJob.logs.map((item) => (
+        <View
+          key={item.id}
+          style={[
+            styles.msgBubble,
+            item.speaker === 'tech' ? styles.techBubble : styles.aiBubble,
+          ]}
+        >
+          <Text style={styles.commentMeta}>
+            {item.speaker === 'tech'
+              ? techIdentity.authorName.toUpperCase()
+              : 'FLEET LENS CO-PILOT'}
+          </Text>
+          <Text style={styles.commentText}>{item.text}</Text>
+        </View>
+      ))}
+      <View style={styles.inputRow}>
+        <TextInput
+          style={[styles.input, { flex: 1, marginBottom: 0 }]}
+          placeholder='Type reading or note (e.g. "5volts")'
+          placeholderTextColor="#6B7280"
+          value={prompt}
+          onChangeText={setPrompt}
+        />
+        <TouchableOpacity
+          style={styles.sendBtn}
+          onPress={() => {
+            const cleaned = prompt.trim();
+            if (!cleaned) return;
+            applyDiagnosis(cleaned);
+          }}
+        >
+          <Text style={styles.sendBtnText}>Send</Text>
+        </TouchableOpacity>
+      </View>
+      <TouchableOpacity
+        style={styles.secondaryBtn}
+        onPress={() => applyDiagnosis(prompt.trim() || 'End diagnosis', true)}
+      >
+        <Text style={styles.secondaryBtnText}>End Diagnosis</Text>
+      </TouchableOpacity>
+    </View>
+  );
+
   const timeLogCard = (
     <View style={styles.card}>
       <TouchableOpacity
@@ -787,6 +921,7 @@ export default function WorkOrderScreen() {
             keyboardShouldPersistTaps="handled"
           >
             {lineItemsCard}
+            {triageCard}
             {timeLogCard}
           </ScrollView>
         </View>
@@ -820,6 +955,7 @@ export default function WorkOrderScreen() {
       >
         {summaryCard}
         {lineItemsCard}
+        {triageCard}
         {timeLogCard}
       </ScrollView>
       {invoiceScanner}
@@ -846,7 +982,7 @@ export default function WorkOrderScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#0B0F14' },
   loading: { flex: 1, padding: 20, justifyContent: 'center', gap: 8 },
-  scroll: { padding: 20, gap: 16, paddingBottom: 32 },
+  scroll: { padding: 20, gap: 16, paddingBottom: 120 },
   splitRow: { flex: 1, flexDirection: 'row' },
   leftPane: {
     borderRightWidth: 1,
@@ -854,7 +990,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#0B0F14',
   },
   rightPane: { flex: 1, backgroundColor: '#0B0F14' },
-  paneScroll: { padding: 16, gap: 16, paddingBottom: 32 },
+  paneScroll: { padding: 16, gap: 16, paddingBottom: 120 },
   brand: { color: '#D4AF37', fontSize: 11, fontWeight: '700', letterSpacing: 1.5 },
   title: { color: '#F9FAFB', fontSize: 24, fontWeight: '800' },
   techBadge: { color: '#9CA3AF', fontSize: 12, fontWeight: '700', letterSpacing: 0.3 },
@@ -998,6 +1134,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   closeLineBtnText: { color: '#6EE7B7', fontSize: 13, fontWeight: '800' },
+  msgBubble: { padding: 12, borderRadius: 10, borderWidth: 1 },
+  aiBubble: {
+    backgroundColor: '#131922',
+    borderColor: '#1F2937',
+  },
+  techBubble: {
+    backgroundColor: '#1A241E',
+    borderColor: '#2E4C38',
+    alignSelf: 'flex-end',
+    maxWidth: '90%',
+  },
   invoicePill: {
     color: '#0B0F14',
     backgroundColor: '#F59E0B',

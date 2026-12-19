@@ -62,8 +62,13 @@ export type DiagnosticJob = {
   buildStickerPhotoUri?: string;
   buildStickerCapturedAt?: string;
   buildSpec: BuildSpec;
+  status: WorkOrderStatus;
+  createdAt: string;
+  closedAt?: string;
   updatedAt: string;
 };
+
+export type WorkOrderStatus = 'open' | 'closed';
 
 export type LocalJobStore = {
   activeJobId: string;
@@ -125,6 +130,72 @@ export function vehicleLabelFor(job: {
 }): string {
   const derived = composeVehicleYmm(job.year ?? '', job.make ?? '', job.model ?? '');
   return derived || (job.vehicleYmm ?? '').trim() || 'Untitled job';
+}
+
+export function isOpenWorkOrder(job: { status?: WorkOrderStatus }): boolean {
+  return job.status !== 'closed';
+}
+
+export function workOrderSearchText(job: DiagnosticJob): string {
+  return [
+    job.id,
+    job.vehicleYmm,
+    job.year,
+    job.make,
+    job.model,
+    vehicleLabelFor(job),
+    chassisVinFor(job),
+    engineSerialFor(job),
+    job.esnVin,
+    job.engineModel,
+    job.complaint,
+    job.mileage,
+  ]
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase();
+}
+
+export function matchesWorkOrderSearch(job: DiagnosticJob, query: string): boolean {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return true;
+  return workOrderSearchText(job).includes(needle);
+}
+
+export function historyStampFor(job: DiagnosticJob): string {
+  return job.closedAt || job.updatedAt || job.createdAt;
+}
+
+export function historyGroupKey(
+  job: DiagnosticJob,
+  mode: 'quarter' | 'year',
+): string {
+  const date = new Date(historyStampFor(job));
+  const valid = Number.isFinite(date.getTime());
+  const year = valid ? date.getFullYear() : new Date().getFullYear();
+  if (mode === 'year') return String(year);
+  const month = valid ? date.getMonth() : 0;
+  return `Q${Math.floor(month / 3) + 1} ${year}`;
+}
+
+export function groupHistoryJobs(
+  jobs: DiagnosticJob[],
+  mode: 'quarter' | 'year',
+): { key: string; jobs: DiagnosticJob[] }[] {
+  const groups = new Map<string, DiagnosticJob[]>();
+  const sorted = [...jobs].sort((left, right) => {
+    const leftTime = Date.parse(historyStampFor(left));
+    const rightTime = Date.parse(historyStampFor(right));
+    return (Number.isFinite(rightTime) ? rightTime : 0) - (Number.isFinite(leftTime) ? leftTime : 0);
+  });
+  for (const job of sorted) {
+    const key = historyGroupKey(job, mode);
+    const bucket = groups.get(key);
+    if (bucket) bucket.push(job);
+    else groups.set(key, [job]);
+  }
+  return [...groups.entries()].map(([key, grouped]) => ({ key, jobs: grouped }));
 }
 
 function splitLegacyVehicle(vehicleYmm: string): {
@@ -236,6 +307,9 @@ export function normalizeJob(job: Partial<DiagnosticJob> | undefined): Diagnosti
     buildStickerPhotoUri: asString(job.buildStickerPhotoUri).trim() || undefined,
     buildStickerCapturedAt: asString(job.buildStickerCapturedAt).trim() || undefined,
     buildSpec: normalizeBuildSpec(job.buildSpec, normalizeRpoCodes(job.rpoCodes)),
+    status: job.status === 'closed' ? 'closed' : 'open',
+    createdAt: asString(job.createdAt) || asString(job.updatedAt) || blank.createdAt,
+    closedAt: asString(job.closedAt).trim() || undefined,
     updatedAt: asString(job.updatedAt) || blank.updatedAt,
   };
 }
@@ -269,6 +343,8 @@ export function createDemoJob(): DiagnosticJob {
     rpoCodes: [],
     rpoRawText: '',
     buildSpec: { ...EMPTY_BUILD_SPEC },
+    status: 'open',
+    createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   };
 }
@@ -306,6 +382,8 @@ export function createBlankJob(): DiagnosticJob {
     rpoCodes: [],
     rpoRawText: '',
     buildSpec: { ...EMPTY_BUILD_SPEC },
+    status: 'open',
+    createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   };
 }

@@ -5,6 +5,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
@@ -13,9 +14,11 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useResponsive } from '@/hooks/useResponsive';
 import {
   chassisVinFor,
-  createBlankJob,
   engineSerialFor,
+  groupHistoryJobs,
+  isOpenWorkOrder,
   loadJobStore,
+  matchesWorkOrderSearch,
   saveJobStore,
   vehicleLabelFor,
   type DiagnosticJob,
@@ -26,6 +29,8 @@ import {
   totalSecondsForJob,
   type TimeEntry,
 } from '@/services/timeTracker';
+
+type HistoryGroupMode = 'quarter' | 'year';
 
 function formatUpdatedAt(value: string): string {
   const date = new Date(value);
@@ -46,6 +51,8 @@ export default function SavedJobsHistoryScreen() {
   const [activeJobId, setActiveJobId] = useState('');
   const [timeEntries, setTimeEntries] = useState<TimeEntry[]>([]);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [query, setQuery] = useState('');
+  const [historyMode, setHistoryMode] = useState<HistoryGroupMode>('quarter');
 
   const hydrate = useCallback(async () => {
     const [store, tracker] = await Promise.all([loadJobStore(), loadTimeTrackerState()]);
@@ -64,30 +71,22 @@ export default function SavedJobsHistoryScreen() {
 
   const historyJobs = useMemo(
     () =>
-      [...jobs].sort((left, right) => {
-        const leftTime = Date.parse(left.updatedAt);
-        const rightTime = Date.parse(right.updatedAt);
-        return (Number.isFinite(rightTime) ? rightTime : 0) - (Number.isFinite(leftTime) ? leftTime : 0);
-      }),
-    [jobs],
+      jobs.filter(
+        (job) => !isOpenWorkOrder(job) && matchesWorkOrderSearch(job, query),
+      ),
+    [jobs, query],
+  );
+  const historyGroups = useMemo(
+    () => groupHistoryJobs(historyJobs, historyMode),
+    [historyJobs, historyMode],
   );
 
-  const persistAndOpen = async (
-    jobId: string,
-    destination: '/(tabs)' | '/workorder',
-  ) => {
+  const persistAndOpen = async (jobId: string) => {
     const store = await loadJobStore();
     if (!store.jobs.some((job) => job.id === jobId)) return;
     await saveJobStore({ activeJobId: jobId, jobs: store.jobs });
     setActiveJobId(jobId);
-    router.navigate(destination);
-  };
-
-  const handleCreateJob = async () => {
-    const store = await loadJobStore();
-    const next = createBlankJob();
-    await saveJobStore({ activeJobId: next.id, jobs: [next, ...store.jobs] });
-    router.navigate('/(tabs)');
+    router.push('/workorder');
   };
 
   if (!hydrated) {
@@ -95,7 +94,7 @@ export default function SavedJobsHistoryScreen() {
       <SafeAreaView style={styles.container}>
         <View style={styles.loading}>
           <Text style={styles.brand}>SOLIS NOIR • FLEET LENS</Text>
-          <Text style={styles.subtitle}>Loading saved diagnostic jobs…</Text>
+          <Text style={styles.subtitle}>Loading work order history…</Text>
         </View>
       </SafeAreaView>
     );
@@ -110,92 +109,108 @@ export default function SavedJobsHistoryScreen() {
         <Text style={styles.brand}>SOLIS NOIR • FLEET LENS</Text>
         <View style={styles.headerRow}>
           <View style={styles.headerCopy}>
-            <Text style={styles.title}>Saved Jobs</Text>
+            <Text style={styles.title}>History</Text>
             <Text style={styles.subtitle}>
-              History of diagnostic jobs stored on this device. Open a job to continue
-              triage, or jump straight to the work order.
+              Closed work orders grouped by quarter or year.
             </Text>
           </View>
           <TouchableOpacity
             style={styles.secondaryBtn}
-            onPress={() => void handleCreateJob()}
+            onPress={() => router.push('/new-work-order')}
             accessibilityRole="button"
-            accessibilityLabel="Create a new job"
+            accessibilityLabel="Create a new work order"
           >
-            <Text style={styles.secondaryBtnText}>+ New Job</Text>
+            <Text style={styles.secondaryBtnText}>+ New Work Order</Text>
           </TouchableOpacity>
         </View>
 
-        {historyJobs.length === 0 ? (
+        <TextInput
+          style={styles.searchInput}
+          value={query}
+          onChangeText={setQuery}
+          placeholder="Search unit, Year/Make/Model, VIN, ESN, or complaint"
+          placeholderTextColor="#6B7280"
+          autoCorrect={false}
+        />
+
+        <View style={styles.segmentRow}>
+          <TouchableOpacity
+            style={[styles.segmentBtn, historyMode === 'quarter' && styles.segmentBtnActive]}
+            onPress={() => setHistoryMode('quarter')}
+          >
+            <Text
+              style={[
+                styles.segmentText,
+                historyMode === 'quarter' && styles.segmentTextActive,
+              ]}
+            >
+              Quarter
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.segmentBtn, historyMode === 'year' && styles.segmentBtnActive]}
+            onPress={() => setHistoryMode('year')}
+          >
+            <Text
+              style={[
+                styles.segmentText,
+                historyMode === 'year' && styles.segmentTextActive,
+              ]}
+            >
+              Year
+            </Text>
+          </TouchableOpacity>
+        </View>
+
+        {historyGroups.length === 0 ? (
           <View style={styles.card}>
-            <Text style={styles.cardTitle}>No saved jobs yet</Text>
+            <Text style={styles.cardTitle}>No closed work orders yet</Text>
             <Text style={styles.subtitle}>
-              Create a job from this history list or from the Jobs tab to start a
-              diagnostic record.
+              Close a work order from its detail view to file it in history.
             </Text>
           </View>
         ) : (
-          <View style={styles.jobList}>
-            {historyJobs.map((job) => {
-              const selected = job.id === activeJobId;
-              const label = vehicleLabelFor(job);
-              const meta = jobMetaFor(job);
-              const openLines = job.lineItems.filter((item) => item.status !== 'done').length;
-              return (
-                <View
-                  key={job.id}
-                  style={[styles.jobCard, selected && styles.jobCardSelected]}
-                >
-                  <TouchableOpacity
-                    onPress={() => void persistAndOpen(job.id, '/(tabs)')}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Open ${label}`}
-                  >
-                    <Text style={[styles.jobTitle, selected && styles.jobTitleSelected]}>
-                      {label}
-                    </Text>
-                    <Text style={styles.jobMeta}>
-                      {meta || 'No chassis locked yet'}
-                      {selected ? '  •  Active' : ''}
-                    </Text>
-                    {job.faultCode ? (
-                      <Text style={styles.jobMeta}>Fault {job.faultCode}</Text>
-                    ) : null}
-                    {job.complaint ? (
-                      <Text style={styles.jobComplaint} numberOfLines={2}>
-                        {job.complaint}
-                      </Text>
-                    ) : null}
-                    <Text style={styles.jobMeta}>
-                      {job.diagnosisComplete ? 'Diagnosis complete' : 'Diagnosis in progress'}
-                      {`  •  ${job.lineItems.length} line item${job.lineItems.length === 1 ? '' : 's'}`}
-                      {openLines > 0 ? `  •  ${openLines} open` : ''}
-                      {`  •  ${formatDuration(totalSecondsForJob(timeEntries, job.id, nowMs))}`}
-                    </Text>
-                    <Text style={styles.jobMeta}>Updated {formatUpdatedAt(job.updatedAt)}</Text>
-                  </TouchableOpacity>
-                  <View style={styles.cardActions}>
+          historyGroups.map((group) => (
+            <View key={group.key} style={styles.historyGroup}>
+              <Text style={styles.sectionTitle}>{group.key}</Text>
+              <View style={styles.jobList}>
+                {group.jobs.map((job) => {
+                  const selected = job.id === activeJobId;
+                  const label = vehicleLabelFor(job);
+                  const meta = jobMetaFor(job);
+                  return (
                     <TouchableOpacity
-                      style={styles.secondaryBtn}
-                      onPress={() => void persistAndOpen(job.id, '/(tabs)')}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Continue ${label} on Jobs`}
-                    >
-                      <Text style={styles.secondaryBtnText}>Open Job</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      style={styles.workOrderBtn}
-                      onPress={() => void persistAndOpen(job.id, '/workorder')}
+                      key={job.id}
+                      style={[styles.jobCard, selected && styles.jobCardSelected]}
+                      onPress={() => void persistAndOpen(job.id)}
                       accessibilityRole="button"
                       accessibilityLabel={`Open work order for ${label}`}
                     >
-                      <Text style={styles.workOrderBtnText}>Work Order</Text>
+                      <Text style={[styles.jobTitle, selected && styles.jobTitleSelected]}>
+                        {label}
+                      </Text>
+                      <Text style={styles.jobMeta}>
+                        {meta || 'No chassis locked yet'}
+                        {selected ? '  •  Active' : ''}
+                      </Text>
+                      {job.complaint ? (
+                        <Text style={styles.jobComplaint} numberOfLines={2}>
+                          {job.complaint}
+                        </Text>
+                      ) : null}
+                      <Text style={styles.jobMeta}>
+                        Closed
+                        {`  •  ${formatDuration(totalSecondsForJob(timeEntries, job.id, nowMs))}`}
+                      </Text>
+                      <Text style={styles.jobMeta}>
+                        Updated {formatUpdatedAt(job.closedAt || job.updatedAt)}
+                      </Text>
                     </TouchableOpacity>
-                  </View>
-                </View>
-              );
-            })}
-          </View>
+                  );
+                })}
+              </View>
+            </View>
+          ))
         )}
       </ScrollView>
     </SafeAreaView>
@@ -208,7 +223,7 @@ const styles = StyleSheet.create({
   scroll: {
     padding: 20,
     gap: 16,
-    paddingBottom: 32,
+    paddingBottom: 120,
     paddingTop: Platform.OS === 'web' ? 88 : 20,
   },
   scrollTablet: { maxWidth: 800, width: '100%', alignSelf: 'center' },
@@ -222,6 +237,34 @@ const styles = StyleSheet.create({
   headerCopy: { flex: 1, gap: 8 },
   title: { color: '#F9FAFB', fontSize: 28, fontWeight: '800' },
   subtitle: { color: '#9CA3AF', fontSize: 14, lineHeight: 20 },
+  searchInput: {
+    backgroundColor: '#131922',
+    color: '#F9FAFB',
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    minHeight: 52,
+    borderWidth: 1,
+    borderColor: '#374151',
+    fontSize: 16,
+  },
+  segmentRow: { flexDirection: 'row', gap: 10 },
+  segmentBtn: {
+    flex: 1,
+    minHeight: 48,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#374151',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#131922',
+  },
+  segmentBtnActive: {
+    borderColor: '#D4AF37',
+    backgroundColor: '#16140C',
+  },
+  segmentText: { color: '#9CA3AF', fontSize: 13, fontWeight: '700' },
+  segmentTextActive: { color: '#D4AF37' },
+  sectionTitle: { color: '#D1D5DB', fontSize: 13, fontWeight: '700', letterSpacing: 0.4 },
   card: {
     backgroundColor: '#131922',
     borderRadius: 14,
@@ -232,13 +275,14 @@ const styles = StyleSheet.create({
   },
   cardTitle: { color: '#F9FAFB', fontSize: 16, fontWeight: '700' },
   jobList: { gap: 10 },
+  historyGroup: { gap: 10 },
   jobCard: {
     backgroundColor: '#131922',
     borderRadius: 12,
     padding: 14,
     borderWidth: 1,
     borderColor: '#1F2937',
-    gap: 12,
+    gap: 6,
   },
   jobCardSelected: {
     borderColor: '#D4AF37',
@@ -248,7 +292,6 @@ const styles = StyleSheet.create({
   jobTitleSelected: { color: '#D4AF37' },
   jobMeta: { color: '#9CA3AF', fontSize: 12, marginTop: 4 },
   jobComplaint: { color: '#D1D5DB', fontSize: 13, lineHeight: 18, marginTop: 6 },
-  cardActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   secondaryBtn: {
     borderRadius: 10,
     borderWidth: 1,
@@ -257,13 +300,4 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   secondaryBtnText: { color: '#D4AF37', fontSize: 13, fontWeight: '700' },
-  workOrderBtn: {
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: '#34D399',
-    backgroundColor: '#1A241E',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-  },
-  workOrderBtnText: { color: '#6EE7B7', fontSize: 13, fontWeight: '700' },
 });

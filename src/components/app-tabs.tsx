@@ -7,7 +7,7 @@ export default function AppTabs() {
       indicatorColor="#16140C"
       labelStyle={{ selected: { color: '#D4AF37' } }}>
       <NativeTabs.Trigger name="index">
-        <NativeTabs.Trigger.Label>Jobs</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Label>Work Orders</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon
           src={require('@/assets/images/tabIcons/home.png')}
           renderingMode="template"
