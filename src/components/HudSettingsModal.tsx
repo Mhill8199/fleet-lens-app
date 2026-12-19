@@ -71,6 +71,7 @@ export type HudSettingsModalProps = {
   displayName?: string;
   onDisplayNameChange?: (name: string) => void;
   onResetOnboarding?: () => void;
+  onSignOut?: () => void;
   onClearLocalWorkOrders?: () => void;
 };
 
@@ -123,6 +124,7 @@ export function HudSettingsModal({
   displayName,
   onDisplayNameChange,
   onResetOnboarding,
+  onSignOut,
   onClearLocalWorkOrders,
 }: HudSettingsModalProps) {
   return (
@@ -142,6 +144,7 @@ export function HudSettingsModal({
           displayName={displayName}
           onDisplayNameChange={onDisplayNameChange}
           onResetOnboarding={onResetOnboarding}
+          onSignOut={onSignOut}
           onClearLocalWorkOrders={onClearLocalWorkOrders}
         />
       ) : null}
@@ -158,6 +161,7 @@ function HudSettingsSheet({
   displayName,
   onDisplayNameChange,
   onResetOnboarding,
+  onSignOut,
   onClearLocalWorkOrders,
 }: Omit<HudSettingsModalProps, 'visible'>) {
   const [settings, setSettings] = useState<HudSettings>(() =>
@@ -209,6 +213,11 @@ function HudSettingsSheet({
   const handleResetOnboarding = () => {
     commitDisplayName();
     onResetOnboarding?.();
+  };
+
+  const handleSignOut = () => {
+    commitDisplayName();
+    onSignOut?.();
   };
 
   const handleClearLocalWorkOrders = () => {
@@ -522,23 +531,37 @@ function HudSettingsSheet({
               </View>
             </View>
 
-            {onResetOnboarding ? (
+            {onResetOnboarding || onSignOut ? (
               <View style={styles.card}>
-                <Text style={styles.sectionLabel}>Testing</Text>
-                <Text style={styles.sectionHint}>
-                  Replay the workspace mode picker and display name setup. Saved
-                  work orders stay on this device.
-                </Text>
-                <Pressable
-                  onPress={handleResetOnboarding}
-                  style={styles.resetBtn}
-                  accessibilityRole="button"
-                  accessibilityLabel="Reset onboarding and switch mode"
-                >
-                  <Text style={styles.resetBtnText}>
-                    Reset Onboarding / Switch Mode
-                  </Text>
-                </Pressable>
+                <Text style={styles.sectionLabel}>Account</Text>
+                {onResetOnboarding ? (
+                  <>
+                    <Text style={styles.sectionHint}>
+                      Replay the workspace mode picker and display name setup. Saved
+                      work orders stay on this device.
+                    </Text>
+                    <Pressable
+                      onPress={handleResetOnboarding}
+                      style={styles.resetBtn}
+                      accessibilityRole="button"
+                      accessibilityLabel="Reset onboarding and switch mode"
+                    >
+                      <Text style={styles.resetBtnText}>
+                        Reset Onboarding / Switch Mode
+                      </Text>
+                    </Pressable>
+                  </>
+                ) : null}
+                {onSignOut ? (
+                  <Pressable
+                    onPress={handleSignOut}
+                    style={styles.resetBtn}
+                    accessibilityRole="button"
+                    accessibilityLabel="Sign out"
+                  >
+                    <Text style={styles.resetBtnText}>Sign Out</Text>
+                  </Pressable>
+                ) : null}
               </View>
             ) : null}
 

@@ -33,6 +33,7 @@ import {
   vehicleLabelFor,
   type DiagnosticJob,
 } from '@/services/localJobs';
+import { useAuth } from '@/services/auth';
 import {
   isOnboardingComplete,
   markOnboardingComplete,
@@ -70,6 +71,7 @@ function jobMetaFor(job: DiagnosticJob): string {
 
 export default function WorkOrdersDashboard() {
   const insets = useSafeAreaInsets();
+  const { signOut } = useAuth();
   const [hydrated, setHydrated] = useState(false);
   const [jobs, setJobs] = useState<DiagnosticJob[]>([]);
   const [activeJobId, setActiveJobId] = useState('');
@@ -392,6 +394,10 @@ export default function WorkOrdersDashboard() {
         displayName={techIdentity.authorName}
         onDisplayNameChange={(name) => void handleDisplayNameChange(name)}
         onResetOnboarding={() => void handleResetOnboarding()}
+        onSignOut={() => {
+          setSettingsOpen(false);
+          void signOut();
+        }}
         onClearLocalWorkOrders={() => void handleClearLocalWorkOrders()}
       />
     </SafeAreaView>

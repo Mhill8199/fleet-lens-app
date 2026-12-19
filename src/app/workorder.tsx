@@ -1,4 +1,4 @@
-import { router, useFocusEffect } from 'expo-router';
+import { router, useFocusEffect, type Href } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Alert,
@@ -421,7 +421,7 @@ export default function WorkOrderScreen() {
       status: 'closed',
       closedAt: new Date().toISOString(),
     });
-    router.replace('/(tabs)/index');
+    router.replace('/(tabs)' as Href);
   };
 
   const handleReopenWorkOrder = () => {
@@ -568,7 +568,7 @@ export default function WorkOrderScreen() {
           <Text style={styles.closeLineBtnText}>Close Work Order</Text>
         </TouchableOpacity>
       )}
-      <TouchableOpacity onPress={() => router.push('/(tabs)/index')}>
+      <TouchableOpacity onPress={() => router.push('/(tabs)' as Href)}>
         <Text style={styles.backLink}>← Back to Work Orders</Text>
       </TouchableOpacity>
     </View>
