@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { chassisVinFor, type DiagnosticJob } from '@/services/localJobs';
+import type { BuildSpec } from '@/services/rpoCodes';
 import type { TechIdentity } from '@/services/techIdentity';
 import {
   systemTagLabel,
@@ -36,6 +37,8 @@ export type PartsRequest = {
   requestedBy: string;
   requestedAt: string;
   stoppedProgress?: boolean;
+  rpoCodes?: string[];
+  buildSpec?: BuildSpec;
 };
 
 export type RequisitionPacket = {
@@ -53,6 +56,8 @@ export type RequisitionPacket = {
   systemTagLabel?: string;
   requestedBy: string;
   requestedAt: string;
+  rpoCodes: string[];
+  buildSpec: BuildSpec;
 };
 
 const REQUESTS_KEY = 'fleet-lens:parts-requests';
@@ -106,6 +111,8 @@ export function buildRequisitionPacket(input: {
     systemTagLabel: systemTagLabel(clockedLine?.systemTag ?? activeEntry?.systemTag),
     requestedBy: identity.authorName,
     requestedAt,
+    rpoCodes: job.rpoCodes ?? [],
+    buildSpec: job.buildSpec,
   };
 }
 
@@ -155,6 +162,10 @@ function normalizeRequest(raw: unknown): PartsRequest | null {
     requestedAt: asString(item.requestedAt) || new Date().toISOString(),
     stoppedProgress:
       typeof item.stoppedProgress === 'boolean' ? item.stoppedProgress : undefined,
+    rpoCodes: Array.isArray(item.rpoCodes)
+      ? item.rpoCodes.filter((code): code is string => typeof code === 'string')
+      : undefined,
+    buildSpec: item.buildSpec,
   };
 }
 

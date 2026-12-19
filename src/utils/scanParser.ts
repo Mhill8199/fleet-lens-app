@@ -1,4 +1,6 @@
-export type ScanMode = 'vin' | 'esn' | 'work_order' | 'parts_invoice';
+import { parseRpoCodes } from '@/services/rpoCodes';
+
+export type ScanMode = 'vin' | 'esn' | 'work_order' | 'parts_invoice' | 'rpo_codes';
 
 export type ParsedInvoicePart = {
   description: string;
@@ -19,6 +21,8 @@ export type ParsedScanResult = {
   vendor?: string;
   invoiceNumber?: string;
   invoiceParts?: ParsedInvoicePart[];
+  rpoCodes?: string[];
+  photoUri?: string;
   rawText: string;
 };
 
@@ -77,6 +81,13 @@ CORE  4358814        DPF SENSOR CORE CHARGE           75.00
 SUBTOTAL  364.60
 TAX         29.17
 TOTAL      393.77`;
+
+export const SAMPLE_RPO_STICKER_SCAN_TEXT = `GM SERVICE PARTS IDENTIFICATION
+GMC SIERRA 1500
+RPO CODES
+GU6  GT4  G80  Z71  MYC  NQH  G86
+PAINT: GAZ  TRIM: H2R
+AXLE: GU6`;
 
 const VIN_CHAR = 'A-HJ-NPR-Z0-9';
 const VIN_PATTERN = new RegExp(`\\b[${VIN_CHAR}]{17}\\b`, 'i');
@@ -342,9 +353,21 @@ export function parseInvoiceScanText(text: string): ParsedScanResult {
   };
 }
 
+export function parseRpoScanText(text: string): ParsedScanResult {
+  const rawText = normalizeText(text);
+  return {
+    rawText,
+    rpoCodes: parseRpoCodes(rawText),
+  };
+}
+
 export function parseScanText(text: string, mode: ScanMode): ParsedScanResult {
   if (mode === 'parts_invoice') {
     return parseInvoiceScanText(text);
+  }
+
+  if (mode === 'rpo_codes') {
+    return parseRpoScanText(text);
   }
 
   const rawText = normalizeText(text);

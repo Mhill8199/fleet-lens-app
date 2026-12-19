@@ -5,6 +5,12 @@ import {
   type HudSettings,
 } from '@/components/HudSettingsModal';
 import { normalizeBulkFluidCompliance } from '@/services/bulkFluids';
+import {
+  EMPTY_BUILD_SPEC,
+  normalizeBuildSpec,
+  normalizeRpoCodes,
+  type BuildSpec,
+} from '@/services/rpoCodes';
 import { normalizeWorkspaceMode } from '@/services/workspaceMode';
 import {
   normalizeAllocations,
@@ -51,6 +57,11 @@ export type DiagnosticJob = {
   suggestedRepairTitle?: string;
   toolCheckPhotoUri?: string;
   toolCheckCapturedAt?: string;
+  rpoCodes: string[];
+  rpoRawText: string;
+  buildStickerPhotoUri?: string;
+  buildStickerCapturedAt?: string;
+  buildSpec: BuildSpec;
   updatedAt: string;
 };
 
@@ -220,6 +231,11 @@ export function normalizeJob(job: Partial<DiagnosticJob> | undefined): Diagnosti
     suggestedRepairTitle: asString(job.suggestedRepairTitle).trim() || undefined,
     toolCheckPhotoUri: asString(job.toolCheckPhotoUri).trim() || undefined,
     toolCheckCapturedAt: asString(job.toolCheckCapturedAt).trim() || undefined,
+    rpoCodes: normalizeRpoCodes(job.rpoCodes),
+    rpoRawText: asString(job.rpoRawText),
+    buildStickerPhotoUri: asString(job.buildStickerPhotoUri).trim() || undefined,
+    buildStickerCapturedAt: asString(job.buildStickerCapturedAt).trim() || undefined,
+    buildSpec: normalizeBuildSpec(job.buildSpec, normalizeRpoCodes(job.rpoCodes)),
     updatedAt: asString(job.updatedAt) || blank.updatedAt,
   };
 }
@@ -250,6 +266,9 @@ export function createDemoJob(): DiagnosticJob {
     invoiceParts: [],
     diagnosticStepIndex: 0,
     diagnosisComplete: false,
+    rpoCodes: [],
+    rpoRawText: '',
+    buildSpec: { ...EMPTY_BUILD_SPEC },
     updatedAt: new Date().toISOString(),
   };
 }
@@ -284,6 +303,9 @@ export function createBlankJob(): DiagnosticJob {
     invoiceParts: [],
     diagnosticStepIndex: 0,
     diagnosisComplete: false,
+    rpoCodes: [],
+    rpoRawText: '',
+    buildSpec: { ...EMPTY_BUILD_SPEC },
     updatedAt: new Date().toISOString(),
   };
 }

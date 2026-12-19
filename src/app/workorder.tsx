@@ -12,6 +12,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ActiveTimerBanner } from '@/components/ActiveTimerBanner';
+import { BuildSpecCard } from '@/components/BuildSpecCard';
 import { CameraScannerModal } from '@/components/CameraScannerModal';
 import { CloseoutLineModal } from '@/components/CloseoutLineModal';
 import { DriveTimeCard } from '@/components/DriveTimeCard';
@@ -428,6 +429,12 @@ export default function WorkOrderScreen() {
       <Text style={styles.subtitle}>
         Clock onto the whole vehicle or a line item. Job On clocks off the previous timer.
       </Text>
+      <BuildSpecCard
+        codes={activeJob.rpoCodes}
+        spec={activeJob.buildSpec}
+        photoUri={activeJob.buildStickerPhotoUri}
+        capturedAt={activeJob.buildStickerCapturedAt}
+      />
       <View style={styles.totalRow}>
         <Text style={styles.invoicePill}>
           {unassignedInvoiceParts(activeJob.invoiceParts ?? []).length} staged invoice parts

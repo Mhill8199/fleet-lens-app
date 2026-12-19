@@ -11,6 +11,7 @@ import {
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ActiveTimerBanner } from '@/components/ActiveTimerBanner';
+import { BuildSpecCard } from '@/components/BuildSpecCard';
 import { useResponsive } from '@/hooks/useResponsive';
 import { CameraScannerModal } from '@/components/CameraScannerModal';
 import { HudPreviewCard } from '@/components/HudPreviewCard';
@@ -61,6 +62,10 @@ import {
 } from '@/services/techIdentity';
 import { loadDriveMiles, type DriveMilesRecord } from '@/services/driveTime';
 import {
+  buildSpecFromCodes,
+  parseRpoCodes,
+} from '@/services/rpoCodes';
+import {
   showsDriveTimer,
   showsQuotesAndBilling,
   usesIndependentPartsLabels,
@@ -92,6 +97,7 @@ export default function FleetLensHome() {
   const [prompt, setPrompt] = useState('');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [scannerOpen, setScannerOpen] = useState(false);
+  const [stickerScannerOpen, setStickerScannerOpen] = useState(false);
   const [hudSettings, setHudSettings] = useState<HudSettings>(DEFAULT_HUD_SETTINGS);
   const [scanSource, setScanSource] = useState<ScanSource>(DEFAULT_SCAN_SOURCE);
   const [timeEntries, setTimeEntries] = useState<TimeEntry[]>([]);
@@ -218,6 +224,31 @@ export default function FleetLensHome() {
       complaint,
     });
     setScannerOpen(false);
+  };
+
+  const applyRpoCodes = (
+    codes: string[],
+    rawText: string,
+    photoUri?: string,
+  ) => {
+    if (!activeJob) return;
+    const rpoCodes = parseRpoCodes(codes.join(' ') || rawText);
+    updateActiveJob({
+      rpoCodes,
+      rpoRawText: rawText.trim() || rpoCodes.join(' '),
+      buildSpec: buildSpecFromCodes(rpoCodes),
+      ...(photoUri
+        ? {
+            buildStickerPhotoUri: photoUri,
+            buildStickerCapturedAt: new Date().toISOString(),
+          }
+        : {}),
+    });
+  };
+
+  const handleApplyStickerScan = (result: ParsedScanResult) => {
+    applyRpoCodes(result.rpoCodes ?? [], result.rawText, result.photoUri);
+    setStickerScannerOpen(false);
   };
 
   const applyDiagnosis = (techText: string, endNow = false) => {
@@ -459,14 +490,33 @@ export default function FleetLensHome() {
       <Text style={styles.titleSmall}>
         {mode === 'triage' ? 'Active job' : 'Edit active job'}
       </Text>
-      <TouchableOpacity
-        style={styles.scanBtn}
-        onPress={() => setScannerOpen(true)}
-        accessibilityRole="button"
-        accessibilityLabel="Scan VIN or ESN"
-      >
-        <Text style={styles.scanBtnText}>Scan VIN / ESN</Text>
-      </TouchableOpacity>
+      <View style={styles.scanRow}>
+        <TouchableOpacity
+          style={[styles.scanBtn, styles.scanBtnFlex]}
+          onPress={() => setScannerOpen(true)}
+          accessibilityRole="button"
+          accessibilityLabel="Scan VIN or ESN"
+        >
+          <Text style={styles.scanBtnText}>Scan VIN / ESN</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.scanBtn, styles.scanBtnFlex]}
+          onPress={() => setStickerScannerOpen(true)}
+          accessibilityRole="button"
+          accessibilityLabel="Scan Data Sticker or RPO Codes"
+        >
+          <Text style={styles.scanBtnText}>Scan Data Sticker / RPO Codes</Text>
+        </TouchableOpacity>
+      </View>
+      <BuildSpecCard
+        key={activeJob.rpoCodes.join('|')}
+        codes={activeJob.rpoCodes}
+        spec={activeJob.buildSpec}
+        photoUri={activeJob.buildStickerPhotoUri}
+        capturedAt={activeJob.buildStickerCapturedAt}
+        editable
+        onSaveCodes={(codes, rawText) => applyRpoCodes(codes, rawText)}
+      />
       <View style={styles.card}>
         <View style={styles.ymmRow}>
           <View style={styles.ymmField}>
@@ -660,14 +710,24 @@ export default function FleetLensHome() {
   );
 
   const scannerModal = (
-    <CameraScannerModal
-      visible={scannerOpen}
-      onClose={() => setScannerOpen(false)}
-      onApply={handleApplyScan}
-      scanSource={scanSource}
-      onScanSourceChange={handleScanSourceChange}
-      scanPurpose="identity"
-    />
+    <>
+      <CameraScannerModal
+        visible={scannerOpen}
+        onClose={() => setScannerOpen(false)}
+        onApply={handleApplyScan}
+        scanSource={scanSource}
+        onScanSourceChange={handleScanSourceChange}
+        scanPurpose="identity"
+      />
+      <CameraScannerModal
+        visible={stickerScannerOpen}
+        onClose={() => setStickerScannerOpen(false)}
+        onApply={handleApplyStickerScan}
+        scanSource={scanSource}
+        onScanSourceChange={handleScanSourceChange}
+        scanPurpose="build_sticker"
+      />
+    </>
   );
 
   const partsRequestButton = (
@@ -896,6 +956,23 @@ export default function FleetLensHome() {
         </View>
 
         {hudCard}
+        <TouchableOpacity
+          style={styles.scanBtn}
+          onPress={() => setStickerScannerOpen(true)}
+          accessibilityRole="button"
+          accessibilityLabel="Scan Data Sticker or RPO Codes"
+        >
+          <Text style={styles.scanBtnText}>Scan Data Sticker / RPO Codes</Text>
+        </TouchableOpacity>
+        <BuildSpecCard
+          key={activeJob.rpoCodes.join('|')}
+          codes={activeJob.rpoCodes}
+          spec={activeJob.buildSpec}
+          photoUri={activeJob.buildStickerPhotoUri}
+          capturedAt={activeJob.buildStickerCapturedAt}
+          editable
+          onSaveCodes={(codes, rawText) => applyRpoCodes(codes, rawText)}
+        />
         {showsDriveTimer(hudSettings.workspaceMode) ? (
           <DriveTimeCard
             jobId={activeJob.id}
@@ -914,6 +991,7 @@ export default function FleetLensHome() {
         {openWorkOrderButton}
         {triageNotesSection}
       </ScrollView>
+      {scannerModal}
       {settingsModal}
       {partsRequestModal}
       {partsNeededModal}
@@ -1002,15 +1080,18 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   secondaryBtnText: { color: '#D4AF37', fontSize: 13, fontWeight: '700' },
+  scanRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   scanBtn: {
     borderRadius: 12,
     borderWidth: 1,
     borderColor: '#34D399',
     backgroundColor: '#1A241E',
     paddingVertical: 14,
+    paddingHorizontal: 12,
     alignItems: 'center',
   },
-  scanBtnText: { color: '#6EE7B7', fontSize: 15, fontWeight: '800' },
+  scanBtnFlex: { flexGrow: 1, flexBasis: 160 },
+  scanBtnText: { color: '#6EE7B7', fontSize: 15, fontWeight: '800', textAlign: 'center' },
   jobListHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',

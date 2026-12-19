@@ -16,6 +16,7 @@ import {
   type PartsRequestUrgency,
   type RequisitionPacket,
 } from '@/services/partsRequisition';
+import { formatBuildSpecLines } from '@/services/rpoCodes';
 
 export type PartsRequestModalProps = {
   visible: boolean;
@@ -129,6 +130,19 @@ function PartsRequestSheet({
             <Text style={styles.hint}>
               {new Date(packet.requestedAt).toLocaleString()}
             </Text>
+            {formatBuildSpecLines(packet.buildSpec).length > 0 ? (
+              <>
+                <Text style={styles.sectionLabel}>Build / Parts Spec</Text>
+                {formatBuildSpecLines(packet.buildSpec).map((line) => (
+                  <Text key={line} style={styles.hint}>
+                    {line}
+                  </Text>
+                ))}
+              </>
+            ) : null}
+            {packet.rpoCodes.length > 0 ? (
+              <Text style={styles.hint}>Data codes: {packet.rpoCodes.join(', ')}</Text>
+            ) : null}
           </View>
 
           {savedRequest ? (

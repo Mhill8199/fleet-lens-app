@@ -36,7 +36,7 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Allow Fleet Lens to scan VIN plates and work orders.",
+          "cameraPermission": "Allow Fleet Lens to scan VIN plates, work orders, and glove box data stickers.",
           "recordAudioAndroid": false,
           "barcodeScannerEnabled": true
         }
@@ -44,8 +44,8 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Allow Fleet Lens to import VIN plate and work order photos from your gallery.",
-          "cameraPermission": "Allow Fleet Lens to scan VIN plates and work orders.",
+          "photosPermission": "Allow Fleet Lens to import VIN plate, work order, and build sticker photos from your gallery.",
+          "cameraPermission": "Allow Fleet Lens to scan VIN plates, work orders, and glove box data stickers.",
           "microphonePermission": false
         }
       ]

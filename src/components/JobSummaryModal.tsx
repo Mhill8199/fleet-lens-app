@@ -17,6 +17,7 @@ import {
 import type { DriveMilesRecord } from '@/services/driveTime';
 import type { DiagnosticJob } from '@/services/localJobs';
 import { vehicleLabelFor } from '@/services/localJobs';
+import { formatBuildSpecLines, hasBuildSpec } from '@/services/rpoCodes';
 import type { PartsRequest } from '@/services/partsRequisition';
 import {
   showsDriveTimer,
@@ -96,6 +97,14 @@ export function buildJobSummaryText(input: {
     vehicleLabelFor(input.job),
     `VIN/ESN: ${input.job.vin || input.job.esn || input.job.esnVin || '—'}`,
   ];
+  if (hasBuildSpec(input.job.buildSpec, input.job.rpoCodes)) {
+    lines.push('', 'Build / Parts Spec');
+    const specLines = formatBuildSpecLines(input.job.buildSpec);
+    if (specLines.length) lines.push(...specLines);
+    if (input.job.rpoCodes.length) {
+      lines.push(`Data codes: ${input.job.rpoCodes.join(', ')}`);
+    }
+  }
   if (input.techName?.trim()) {
     lines.push(`${signerLabel}: ${input.techName.trim()}`);
   }

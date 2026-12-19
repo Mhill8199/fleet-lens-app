@@ -19,9 +19,11 @@ import {
   SCAN_SOURCE_OPTIONS,
   type ScanSource,
 } from '@/services/scanPreferences';
+import { decodeRpoCodes, formatDecodedCode } from '@/services/rpoCodes';
 import {
   parseScanText,
   SAMPLE_ESN_SCAN_TEXT,
+  SAMPLE_RPO_STICKER_SCAN_TEXT,
   SAMPLE_VENDOR_INVOICE_SCAN_TEXT,
   SAMPLE_VIN_SCAN_TEXT,
   SAMPLE_WORK_ORDER_SCAN_TEXT,
@@ -29,7 +31,7 @@ import {
   type ScanMode,
 } from '@/utils/scanParser';
 
-export type ScanPurpose = 'identity' | 'general';
+export type ScanPurpose = 'identity' | 'general' | 'build_sticker';
 
 export type CameraScannerModalProps = {
   visible: boolean;
@@ -46,12 +48,19 @@ function sampleTextFor(mode: ScanMode): string {
   if (mode === 'vin') return SAMPLE_VIN_SCAN_TEXT;
   if (mode === 'esn') return SAMPLE_ESN_SCAN_TEXT;
   if (mode === 'parts_invoice') return SAMPLE_VENDOR_INVOICE_SCAN_TEXT;
+  if (mode === 'rpo_codes') return SAMPLE_RPO_STICKER_SCAN_TEXT;
   return SAMPLE_WORK_ORDER_SCAN_TEXT;
 }
 
 function statusForSource(source: ScanSource, purpose: ScanPurpose): string {
   if (source === 'smart_glasses') {
     return 'Toolbox Mode is waiting for a glasses capture.';
+  }
+  if (purpose === 'build_sticker') {
+    if (source === 'photo_import') {
+      return 'Pick an existing photo of the glove box, door jamb, or spare-tire-well build sticker.';
+    }
+    return 'Align the glove box, door jamb, or spare-tire-well build sticker inside the reticle.';
   }
   if (purpose === 'identity') {
     if (source === 'photo_import') {
@@ -105,7 +114,9 @@ function CameraScannerSheet({
   const [source, setSource] = useState<ScanSource>(
     scanSource ?? DEFAULT_SCAN_SOURCE,
   );
-  const [mode, setMode] = useState<ScanMode>('vin');
+  const [mode, setMode] = useState<ScanMode>(
+    scanPurpose === 'build_sticker' ? 'rpo_codes' : 'vin',
+  );
   const [torchOn, setTorchOn] = useState(false);
   const [cameraReady, setCameraReady] = useState(false);
   const [capturing, setCapturing] = useState(false);
@@ -164,7 +175,9 @@ function CameraScannerSheet({
           ? 'Glasses audio: ESN capture received. Engine plate text parsed for review.'
           : mode === 'parts_invoice'
             ? 'Glasses audio: Parts invoice capture received. Vendor lines parsed for review.'
-            : 'Glasses audio: Work order capture received. Ticket text parsed for review.';
+            : mode === 'rpo_codes'
+              ? 'Glasses audio: Build sticker capture received. RPO codes parsed for review.'
+              : 'Glasses audio: Work order capture received. Ticket text parsed for review.';
     setAudioConfirmation(confirmation);
     setStatusMessage(
       'Simulated glasses capture complete. Edit any field before applying.',
@@ -186,12 +199,16 @@ function CameraScannerSheet({
       return;
     }
 
-    setParsed({ rawText: '' });
-    setStatusMessage(
-      simulated
-        ? 'Simulated photo import. Expo Go cannot OCR the image, so use Simulate Scan or type the plate text below.'
-        : 'Photo imported. Expo Go cannot OCR the image, so use Simulate Scan or type the plate text below.',
-    );
+        setParsed({ rawText: '' });
+        setStatusMessage(
+          scanPurpose === 'build_sticker'
+            ? simulated
+              ? 'Simulated photo import. Expo Go cannot OCR the sticker, so use Simulate Scan or paste the codes below.'
+              : 'Photo imported. Expo Go cannot OCR the sticker, so use Simulate Scan or paste the codes below.'
+            : simulated
+              ? 'Simulated photo import. Expo Go cannot OCR the image, so use Simulate Scan or type the plate text below.'
+              : 'Photo imported. Expo Go cannot OCR the image, so use Simulate Scan or type the plate text below.',
+        );
   };
 
   const handlePickPhoto = async () => {
@@ -203,9 +220,11 @@ function CameraScannerSheet({
         await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (!permissionResult.granted) {
         setStatusMessage(
-          scanPurpose === 'identity'
-            ? 'Photo library access is needed to import a VIN or ESN plate photo. Simulate Photo Import still works in Expo Go.'
-            : 'Photo library access is needed to import a VIN plate or work order photo. Simulate Photo Import still works in Expo Go.',
+          scanPurpose === 'build_sticker'
+            ? 'Photo library access is needed to import a build sticker photo. Simulate Photo Import still works in Expo Go.'
+            : scanPurpose === 'identity'
+              ? 'Photo library access is needed to import a VIN or ESN plate photo. Simulate Photo Import still works in Expo Go.'
+              : 'Photo library access is needed to import a VIN plate or work order photo. Simulate Photo Import still works in Expo Go.',
         );
         return;
       }
@@ -259,7 +278,9 @@ function CameraScannerSheet({
       } else {
         setParsed({ rawText: '' });
         setStatusMessage(
-          'Photo captured. Expo Go cannot OCR the image, so use Simulate Scan or type the plate text below.',
+          scanPurpose === 'build_sticker'
+            ? 'Photo captured. Expo Go cannot OCR the sticker, so use Simulate Scan or paste the codes below.'
+            : 'Photo captured. Expo Go cannot OCR the image, so use Simulate Scan or type the plate text below.',
         );
       }
     } catch {
@@ -279,9 +300,15 @@ function CameraScannerSheet({
   };
 
   const handleApply = () => {
+    const rawText = review.rawText || availableText;
+    const parsedForApply =
+      scanPurpose === 'build_sticker' && !(review.rpoCodes ?? []).length && rawText.trim()
+        ? parseScanText(rawText, 'rpo_codes')
+        : review;
     onApply({
-      ...review,
-      rawText: review.rawText || availableText,
+      ...parsedForApply,
+      rawText,
+      ...(photoUri ? { photoUri } : {}),
     });
   };
 
@@ -296,9 +323,11 @@ function CameraScannerSheet({
         <View>
           <Text style={styles.brand}>SOLIS NOIR • FLEET LENS</Text>
           <Text style={styles.title}>
-            {scanPurpose === 'identity'
-              ? 'Scan VIN / ESN'
-              : 'Scan VIN / Work Order / Invoice'}
+            {scanPurpose === 'build_sticker'
+              ? 'Scan Data Sticker / RPO Codes'
+              : scanPurpose === 'identity'
+                ? 'Scan VIN / ESN'
+                : 'Scan VIN / Work Order / Invoice'}
           </Text>
         </View>
         <Pressable
@@ -337,29 +366,39 @@ function CameraScannerSheet({
       </View>
 
       <View style={styles.modeRow}>
-        <ModeChip
-          label="VIN Plate"
-          selected={mode === 'vin'}
-          onPress={() => handleModeChange('vin')}
-        />
-        {scanPurpose === 'identity' ? (
+        {scanPurpose === 'build_sticker' ? (
           <ModeChip
-            label="ESN Plate"
-            selected={mode === 'esn'}
-            onPress={() => handleModeChange('esn')}
+            label="Build Sticker"
+            selected={mode === 'rpo_codes'}
+            onPress={() => handleModeChange('rpo_codes')}
           />
         ) : (
           <>
             <ModeChip
-              label="Work Order"
-              selected={mode === 'work_order'}
-              onPress={() => handleModeChange('work_order')}
+              label="VIN Plate"
+              selected={mode === 'vin'}
+              onPress={() => handleModeChange('vin')}
             />
-            <ModeChip
-              label="Parts Invoice"
-              selected={mode === 'parts_invoice'}
-              onPress={() => handleModeChange('parts_invoice')}
-            />
+            {scanPurpose === 'identity' ? (
+              <ModeChip
+                label="ESN Plate"
+                selected={mode === 'esn'}
+                onPress={() => handleModeChange('esn')}
+              />
+            ) : (
+              <>
+                <ModeChip
+                  label="Work Order"
+                  selected={mode === 'work_order'}
+                  onPress={() => handleModeChange('work_order')}
+                />
+                <ModeChip
+                  label="Parts Invoice"
+                  selected={mode === 'parts_invoice'}
+                  onPress={() => handleModeChange('parts_invoice')}
+                />
+              </>
+            )}
           </>
         )}
         {isPhoneCamera ? (
@@ -382,9 +421,11 @@ function CameraScannerSheet({
             <Text style={styles.glassesEyebrow}>TOOLBOX MODE</Text>
             <Text style={styles.glassesTitle}>Waiting for Glasses Capture</Text>
             <Text style={styles.glassesCopy}>
-              {scanPurpose === 'identity'
-                ? 'Point the smart glasses at the VIN plate, ESN plate, or dash mileage / hours. Fleet Lens will parse the capture when the glasses send it.'
-                : 'Point the smart glasses at the VIN plate or work order. Fleet Lens will parse the capture when the glasses send it.'}
+              {scanPurpose === 'build_sticker'
+                ? 'Point the smart glasses at the glove box, door jamb, or spare-tire-well build sticker. Fleet Lens will parse the capture when the glasses send it.'
+                : scanPurpose === 'identity'
+                  ? 'Point the smart glasses at the VIN plate, ESN plate, or dash mileage / hours. Fleet Lens will parse the capture when the glasses send it.'
+                  : 'Point the smart glasses at the VIN plate or work order. Fleet Lens will parse the capture when the glasses send it.'}
             </Text>
             {audioConfirmation ? (
               <Text style={styles.glassesAudio}>{audioConfirmation}</Text>
@@ -401,9 +442,11 @@ function CameraScannerSheet({
             <View style={styles.importPanel}>
               <Text style={styles.importTitle}>Import a saved photo</Text>
               <Text style={styles.importCopy}>
-                {scanPurpose === 'identity'
-                  ? 'Choose a VIN plate, ESN plate, or dash photo already on this device. Parsed fields open in the same review flow.'
-                  : 'Choose a VIN plate or work order photo already on this device. Parsed fields open in the same review flow.'}
+                {scanPurpose === 'build_sticker'
+                  ? 'Choose a glove box, door jamb, or spare-tire-well sticker photo already on this device. Paste or parse the codes in the same review flow.'
+                  : scanPurpose === 'identity'
+                    ? 'Choose a VIN plate, ESN plate, or dash photo already on this device. Parsed fields open in the same review flow.'
+                    : 'Choose a VIN plate or work order photo already on this device. Parsed fields open in the same review flow.'}
               </Text>
             </View>
           )
@@ -415,9 +458,11 @@ function CameraScannerSheet({
         ) : !permissionGranted ? (
           <View style={styles.permissionBox}>
             <Text style={styles.permissionText}>
-              {scanPurpose === 'identity'
-                ? 'Camera access is needed to photograph a VIN plate, ESN plate, or dash mileage / hours. Simulate Scan still works in Expo Go.'
-                : 'Camera access is needed to photograph a VIN plate or work order. Simulate Scan still works in Expo Go.'}
+              {scanPurpose === 'build_sticker'
+                ? 'Camera access is needed to photograph a glove box, door jamb, or spare-tire-well build sticker. Simulate Scan still works in Expo Go.'
+                : scanPurpose === 'identity'
+                  ? 'Camera access is needed to photograph a VIN plate, ESN plate, or dash mileage / hours. Simulate Scan still works in Expo Go.'
+                  : 'Camera access is needed to photograph a VIN plate or work order. Simulate Scan still works in Expo Go.'}
             </Text>
             <Pressable style={styles.secondaryBtn} onPress={requestPermission}>
               <Text style={styles.secondaryBtnText}>Grant Camera Access</Text>
@@ -547,6 +592,24 @@ function CameraScannerSheet({
         keyboardShouldPersistTaps="handled"
       >
         <Text style={styles.sectionTitle}>Parsed fields</Text>
+        {scanPurpose === 'build_sticker' ? (
+          <>
+            <Text style={styles.label}>Decoded RPO / data codes</Text>
+            {(review.rpoCodes ?? []).length === 0 ? (
+              <Text style={styles.statusInline}>
+                Paste sticker codes or simulate a scan. Unrecognized codes stay saved
+                verbatim.
+              </Text>
+            ) : (
+              decodeRpoCodes(review.rpoCodes ?? []).map((item) => (
+                <Text key={item.code} style={styles.statusInline}>
+                  {formatDecodedCode(item)}
+                </Text>
+              ))
+            )}
+          </>
+        ) : (
+          <>
         <Field
           label="Year"
           value={review.year ?? ''}
@@ -625,13 +688,19 @@ function CameraScannerSheet({
             )}
           </>
         ) : null}
+          </>
+        )}
 
         <Text style={styles.label}>Available scan text</Text>
         <TextInput
           style={[styles.input, styles.rawInput]}
           value={availableText}
           onChangeText={setAvailableText}
-          placeholder="Barcode text, pasted OCR, or simulated scan text"
+          placeholder={
+            scanPurpose === 'build_sticker'
+              ? 'Paste RPO, axle, paint, or trim codes'
+              : 'Barcode text, pasted OCR, or simulated scan text'
+          }
           placeholderTextColor="#6B7280"
           multiline
         />
