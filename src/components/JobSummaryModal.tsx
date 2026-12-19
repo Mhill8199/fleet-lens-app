@@ -16,7 +16,7 @@ import {
 } from '@/components/ToolPhotoCheckCard';
 import type { DriveMilesRecord } from '@/services/driveTime';
 import type { DiagnosticJob } from '@/services/localJobs';
-import { vehicleLabelFor } from '@/services/localJobs';
+import { populatedUsageLabels, vehicleLabelFor } from '@/services/localJobs';
 import { formatBuildSpecLines, hasBuildSpec } from '@/services/rpoCodes';
 import type { PartsRequest } from '@/services/partsRequisition';
 import {
@@ -97,6 +97,10 @@ export function buildJobSummaryText(input: {
     vehicleLabelFor(input.job),
     `VIN/ESN: ${input.job.vin || input.job.esn || input.job.esnVin || '—'}`,
   ];
+  const usage = populatedUsageLabels(input.job);
+  if (usage.length) {
+    lines.push(usage.join(' • '));
+  }
   if (hasBuildSpec(input.job.buildSpec, input.job.rpoCodes)) {
     lines.push('', 'Build / Parts Spec');
     const specLines = formatBuildSpecLines(input.job.buildSpec);

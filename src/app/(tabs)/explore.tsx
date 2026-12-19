@@ -19,6 +19,7 @@ import {
   isOpenWorkOrder,
   loadJobStore,
   matchesWorkOrderSearch,
+  populatedUsageLabels,
   saveJobStore,
   vehicleLabelFor,
   type DiagnosticJob,
@@ -193,6 +194,11 @@ export default function SavedJobsHistoryScreen() {
                         {meta || 'No chassis locked yet'}
                         {selected ? '  •  Active' : ''}
                       </Text>
+                      {populatedUsageLabels(job).length ? (
+                        <Text style={styles.jobMeta}>
+                          {populatedUsageLabels(job).join('  •  ')}
+                        </Text>
+                      ) : null}
                       {job.complaint ? (
                         <Text style={styles.jobComplaint} numberOfLines={2}>
                           {job.complaint}

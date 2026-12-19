@@ -13,6 +13,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { BuildSpecCard } from '@/components/BuildSpecCard';
 import { CameraScannerModal } from '@/components/CameraScannerModal';
+import { useResponsive } from '@/hooks/useResponsive';
 import {
   composeLockIdentity,
   composeVehicleYmm,
@@ -32,10 +33,14 @@ import { jobOn } from '@/services/timeTracker';
 import type { ParsedScanResult } from '@/utils/scanParser';
 
 export default function NewWorkOrderScreen() {
+  const { width } = useResponsive();
+  const compactUsage = width < 420;
   const [year, setYear] = useState('');
   const [make, setMake] = useState('');
   const [model, setModel] = useState('');
   const [mileage, setMileage] = useState('');
+  const [engineHours, setEngineHours] = useState('');
+  const [ptoHours, setPtoHours] = useState('');
   const [vin, setVin] = useState('');
   const [esn, setEsn] = useState('');
   const [engineModel, setEngineModel] = useState('');
@@ -66,7 +71,14 @@ export default function NewWorkOrderScreen() {
     if (result.vin?.trim()) setVin(result.vin.trim().toUpperCase());
     if (result.esn?.trim()) setEsn(result.esn.trim());
     if (result.engineModel?.trim()) setEngineModel(result.engineModel.trim());
-    if (result.mileage?.trim()) setMileage(result.mileage.trim());
+    if (result.mileage?.trim()) {
+      const scanned = result.mileage.trim();
+      if (/\b(?:hrs?|hours|hour meter)\b/i.test(result.rawText) && !/\b(?:mi|miles|odometer|mileage)\b/i.test(result.rawText)) {
+        setEngineHours(scanned.replace(/[^\d.]/g, '') || scanned);
+      } else {
+        setMileage(scanned.replace(/[^\d.]/g, '') || scanned);
+      }
+    }
     if (result.complaint?.trim() && !complaint.trim()) setComplaint(result.complaint.trim());
     setVinScannerOpen(false);
   };
@@ -105,6 +117,8 @@ export default function NewWorkOrderScreen() {
         esnVin: composeLockIdentity(nextVin, nextEsn, ''),
         engineModel: engineModel.trim(),
         mileage: mileage.trim(),
+        engineHours: engineHours.trim(),
+        ptoHours: ptoHours.trim(),
         complaint: cleanedComplaint,
         rpoCodes,
         rpoRawText,
@@ -210,15 +224,44 @@ export default function NewWorkOrderScreen() {
             </View>
           </View>
 
-          <Text style={styles.label}>Mileage / Hours</Text>
-          <TextInput
-            style={[styles.input, styles.glovedInput]}
-            value={mileage}
-            onChangeText={setMileage}
-            placeholder="412887 miles or 12840 hours"
-            placeholderTextColor="#6B7280"
-            keyboardType="numeric"
-          />
+          <View style={[styles.usageRow, compactUsage && styles.usageRowNarrow]}>
+            <View style={[styles.usageField, compactUsage && styles.usageFieldHalf]}>
+              <Text style={styles.label}>Mileage</Text>
+              <TextInput
+                style={[styles.input, styles.glovedInput]}
+                value={mileage}
+                onChangeText={setMileage}
+                placeholder="e.g., 412887"
+                placeholderTextColor="#6B7280"
+                keyboardType="numeric"
+              />
+              <Text style={styles.unitHint}>mi</Text>
+            </View>
+            <View style={[styles.usageField, compactUsage && styles.usageFieldHalf]}>
+              <Text style={styles.label}>Engine Hours</Text>
+              <TextInput
+                style={[styles.input, styles.glovedInput]}
+                value={engineHours}
+                onChangeText={setEngineHours}
+                placeholder="e.g., 12840"
+                placeholderTextColor="#6B7280"
+                keyboardType="numeric"
+              />
+              <Text style={styles.unitHint}>hrs</Text>
+            </View>
+            <View style={[styles.usageField, compactUsage && styles.usageFieldFull]}>
+              <Text style={styles.label}>PTO Hours (optional)</Text>
+              <TextInput
+                style={[styles.input, styles.glovedInput]}
+                value={ptoHours}
+                onChangeText={setPtoHours}
+                placeholder="e.g., 1420"
+                placeholderTextColor="#6B7280"
+                keyboardType="numeric"
+              />
+              <Text style={styles.unitHint}>hrs</Text>
+            </View>
+          </View>
 
           <Text style={styles.label}>VIN</Text>
           <TextInput
@@ -317,6 +360,12 @@ const styles = StyleSheet.create({
   glovedInput: { minHeight: 52, fontSize: 18, paddingVertical: 14 },
   ymmRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   ymmField: { flexGrow: 1, flexBasis: 96, minWidth: 96 },
+  usageRow: { flexDirection: 'row', gap: 10 },
+  usageRowNarrow: { flexWrap: 'wrap' },
+  usageField: { flex: 1, minWidth: 96 },
+  usageFieldHalf: { flexBasis: '47%', flexGrow: 1 },
+  usageFieldFull: { flexBasis: '100%' },
+  unitHint: { color: '#9CA3AF', fontSize: 12, marginTop: -4, marginBottom: 8 },
   multilineInput: { minHeight: 96, textAlignVertical: 'top' },
   scanBtn: {
     borderRadius: 12,

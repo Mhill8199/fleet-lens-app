@@ -46,6 +46,8 @@ export type DiagnosticJob = {
   esn: string;
   esnVin: string;
   mileage: string;
+  engineHours: string;
+  ptoHours: string;
   complaint: string;
   faultCode: string;
   logs: LogEntry[];
@@ -150,6 +152,8 @@ export function workOrderSearchText(job: DiagnosticJob): string {
     job.engineModel,
     job.complaint,
     job.mileage,
+    job.engineHours,
+    job.ptoHours,
   ]
     .map((part) => part.trim())
     .filter(Boolean)
@@ -161,6 +165,65 @@ export function matchesWorkOrderSearch(job: DiagnosticJob, query: string): boole
   const needle = query.trim().toLowerCase();
   if (!needle) return true;
   return workOrderSearchText(job).includes(needle);
+}
+
+function digitsOnly(value: string): string {
+  return value.replace(/[^\d.]/g, '');
+}
+
+export function splitLegacyUsage(raw: unknown): {
+  mileage: string;
+  engineHours: string;
+  ptoHours: string;
+} {
+  const text = asString(raw).trim();
+  if (!text) return { mileage: '', engineHours: '', ptoHours: '' };
+  const lower = text.toLowerCase();
+  const numbers = text.replace(/,/g, '').match(/\d+(?:\.\d+)?/g) ?? [];
+  const hasMiles = /\bmi\b|mile/.test(lower);
+  const hasHours = /\bhrs?\b|hour/.test(lower);
+  const hasPto = /\bpto\b/.test(lower);
+
+  if (hasPto && numbers[0] && !hasMiles && !hasHours) {
+    return { mileage: '', engineHours: '', ptoHours: numbers[0] };
+  }
+  if (hasHours && !hasMiles && numbers[0]) {
+    return {
+      mileage: '',
+      engineHours: numbers[0],
+      ptoHours: hasPto ? numbers[1] ?? '' : '',
+    };
+  }
+  if (hasMiles && numbers[0]) {
+    return {
+      mileage: numbers[0],
+      engineHours: hasHours ? numbers[1] ?? '' : '',
+      ptoHours: hasPto ? numbers[hasHours ? 2 : 1] ?? '' : '',
+    };
+  }
+  if (numbers.length === 1) {
+    return { mileage: numbers[0], engineHours: '', ptoHours: '' };
+  }
+  return { mileage: digitsOnly(text) || text, engineHours: '', ptoHours: '' };
+}
+
+export function populatedUsageLabels(job: {
+  mileage?: string;
+  engineHours?: string;
+  ptoHours?: string;
+}): string[] {
+  const labels: string[] = [];
+  const mileage = (job.mileage ?? '').trim();
+  const engineHours = (job.engineHours ?? '').trim();
+  const ptoHours = (job.ptoHours ?? '').trim();
+  if (mileage) labels.push(/mi|mile/i.test(mileage) ? mileage : `${mileage} mi`);
+  if (engineHours) {
+    labels.push(/hrs?|hour/i.test(engineHours) ? engineHours : `${engineHours} hrs`);
+  }
+  if (ptoHours) {
+    labels.push(/pto/i.test(ptoHours) ? ptoHours : `${ptoHours} PTO hrs`);
+  }
+  return labels;
 }
 
 export function historyStampFor(job: DiagnosticJob): string {
@@ -274,6 +337,19 @@ export function normalizeJob(job: Partial<DiagnosticJob> | undefined): Diagnosti
     }
   }
   const esnVin = composeLockIdentity(vin, esn, legacyIdentity);
+  const storedEngineHours = asString(job.engineHours);
+  const storedPtoHours = asString(job.ptoHours);
+  const legacyUsage = asString(
+    (job as Partial<DiagnosticJob> & { mileageOrHours?: unknown }).mileageOrHours,
+  );
+  const usage =
+    storedEngineHours || storedPtoHours
+      ? {
+          mileage: asString(job.mileage),
+          engineHours: storedEngineHours,
+          ptoHours: storedPtoHours,
+        }
+      : splitLegacyUsage(asString(job.mileage) || legacyUsage);
 
   return {
     ...blank,
@@ -287,7 +363,9 @@ export function normalizeJob(job: Partial<DiagnosticJob> | undefined): Diagnosti
     vin,
     esn,
     esnVin,
-    mileage: asString(job.mileage),
+    mileage: usage.mileage,
+    engineHours: usage.engineHours,
+    ptoHours: usage.ptoHours,
     complaint: asString(job.complaint),
     faultCode: asString(job.faultCode),
     logs: Array.isArray(job.logs) ? job.logs : blank.logs,
@@ -326,6 +404,8 @@ export function createDemoJob(): DiagnosticJob {
     esn: '80123456',
     esnVin: '80123456',
     mileage: '',
+    engineHours: '',
+    ptoHours: '',
     complaint: '',
     faultCode: '1922 / SPN 3251 FMI 0',
     logs: [
@@ -361,6 +441,8 @@ export function createBlankJob(): DiagnosticJob {
     esn: '',
     esnVin: '',
     mileage: '',
+    engineHours: '',
+    ptoHours: '',
     complaint: '',
     faultCode: '',
     logs: [

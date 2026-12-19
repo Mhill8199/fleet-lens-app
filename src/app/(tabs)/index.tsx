@@ -27,6 +27,7 @@ import {
   loadHudSettings,
   loadJobStore,
   matchesWorkOrderSearch,
+  populatedUsageLabels,
   saveHudSettings,
   saveJobStore,
   vehicleLabelFor,
@@ -235,6 +236,9 @@ export default function WorkOrdersDashboard() {
       >
         <Text style={[styles.jobTitle, selected && styles.jobTitleSelected]}>{label}</Text>
         <Text style={styles.jobMeta}>{jobMetaFor(job) || 'No chassis locked yet'}</Text>
+        {populatedUsageLabels(job).length ? (
+          <Text style={styles.jobMeta}>{populatedUsageLabels(job).join('  •  ')}</Text>
+        ) : null}
         {job.complaint ? (
           <Text style={styles.jobComplaint} numberOfLines={2}>
             {job.complaint}

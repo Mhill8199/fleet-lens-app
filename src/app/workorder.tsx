@@ -35,6 +35,7 @@ import {
   engineSerialFor,
   loadHudSettings,
   loadJobStore,
+  populatedUsageLabels,
   saveJobStore,
   vehicleLabelFor,
   type DiagnosticJob,
@@ -420,7 +421,7 @@ export default function WorkOrderScreen() {
       status: 'closed',
       closedAt: new Date().toISOString(),
     });
-    router.replace('/');
+    router.replace('/(tabs)/index');
   };
 
   const handleReopenWorkOrder = () => {
@@ -483,7 +484,9 @@ export default function WorkOrderScreen() {
       </Text>
       <Text style={styles.jobChipMeta}>
         VIN {chassisVinFor(activeJob) || '—'}
-        {activeJob.mileage ? `  •  ${activeJob.mileage}` : ''}
+        {populatedUsageLabels(activeJob).length
+          ? `  •  ${populatedUsageLabels(activeJob).join('  •  ')}`
+          : ''}
         {`  •  ${activeJob.status === 'closed' ? 'Closed' : 'Open'}`}
       </Text>
       {activeJob.complaint ? (
@@ -565,7 +568,7 @@ export default function WorkOrderScreen() {
           <Text style={styles.closeLineBtnText}>Close Work Order</Text>
         </TouchableOpacity>
       )}
-      <TouchableOpacity onPress={() => router.push('/')}>
+      <TouchableOpacity onPress={() => router.push('/(tabs)/index')}>
         <Text style={styles.backLink}>← Back to Work Orders</Text>
       </TouchableOpacity>
     </View>
