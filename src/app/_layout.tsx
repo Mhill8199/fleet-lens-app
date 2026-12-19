@@ -67,6 +67,14 @@ function RootNavigator() {
             headerBackTitle: 'Work Orders',
           }}
         />
+        <Stack.Screen
+          name="settings"
+          options={{
+            headerShown: true,
+            title: 'Settings',
+            headerBackTitle: 'Work Orders',
+          }}
+        />
       </Stack.Protected>
       <Stack.Protected guard={!session}>
         <Stack.Screen name="sign-in" options={{ headerShown: false }} />

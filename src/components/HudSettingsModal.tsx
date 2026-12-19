@@ -1,7 +1,8 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -61,9 +62,10 @@ export const DEFAULT_HUD_SETTINGS: HudSettings = {
   bulkFluidCompliance: DEFAULT_BULK_FLUID_COMPLIANCE,
 };
 
-export type HudSettingsModalProps = {
-  visible: boolean;
-  onClose: () => void;
+export type HudSettingsPresentation = 'modal' | 'screen';
+
+export type HudSettingsFormProps = {
+  onClose?: () => void;
   initialSettings?: Partial<HudSettings>;
   onChange?: (settings: HudSettings) => void;
   scanSource?: ScanSource;
@@ -73,6 +75,12 @@ export type HudSettingsModalProps = {
   onResetOnboarding?: () => void;
   onSignOut?: () => void;
   onClearLocalWorkOrders?: () => void;
+  presentation?: HudSettingsPresentation;
+};
+
+export type HudSettingsModalProps = HudSettingsFormProps & {
+  visible: boolean;
+  onClose: () => void;
 };
 
 const DISPLAY_MODES: { value: HudDisplayMode; label: string; hint: string }[] = [
@@ -135,7 +143,7 @@ export function HudSettingsModal({
       onRequestClose={onClose}
     >
       {visible ? (
-        <HudSettingsSheet
+        <HudSettingsForm
           initialSettings={initialSettings}
           onClose={onClose}
           onChange={onChange}
@@ -146,13 +154,14 @@ export function HudSettingsModal({
           onResetOnboarding={onResetOnboarding}
           onSignOut={onSignOut}
           onClearLocalWorkOrders={onClearLocalWorkOrders}
+          presentation="modal"
         />
       ) : null}
     </Modal>
   );
 }
 
-function HudSettingsSheet({
+export function HudSettingsForm({
   initialSettings,
   onClose,
   onChange,
@@ -163,7 +172,8 @@ function HudSettingsSheet({
   onResetOnboarding,
   onSignOut,
   onClearLocalWorkOrders,
-}: Omit<HudSettingsModalProps, 'visible'>) {
+  presentation = 'modal',
+}: HudSettingsFormProps) {
   const [settings, setSettings] = useState<HudSettings>(() =>
     mergeSettings(initialSettings),
   );
@@ -173,6 +183,23 @@ function HudSettingsSheet({
   const [nameDraft, setNameDraft] = useState(
     displayName?.trim() || DEFAULT_DISPLAY_NAME,
   );
+  const nameDraftRef = useRef(nameDraft);
+  const onDisplayNameChangeRef = useRef(onDisplayNameChange);
+
+  useEffect(() => {
+    nameDraftRef.current = nameDraft;
+  }, [nameDraft]);
+
+  useEffect(() => {
+    onDisplayNameChangeRef.current = onDisplayNameChange;
+  }, [onDisplayNameChange]);
+
+  useEffect(() => {
+    return () => {
+      const next = nameDraftRef.current.trim() || DEFAULT_DISPLAY_NAME;
+      onDisplayNameChangeRef.current?.(next);
+    };
+  }, []);
 
   const preview = useMemo(() => {
     const isGreen = settings.displayMode === 'mono-green';
@@ -207,7 +234,7 @@ function HudSettingsSheet({
 
   const handleClose = () => {
     commitDisplayName();
-    onClose();
+    onClose?.();
   };
 
   const handleResetOnboarding = () => {
@@ -221,26 +248,34 @@ function HudSettingsSheet({
   };
 
   const handleClearLocalWorkOrders = () => {
-    Alert.alert(
-      'Clear local work orders?',
-      'This deletes saved jobs on this device. Onboarding, workspace mode, and display name stay as they are.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Clear work orders',
-          style: 'destructive',
-          onPress: () => onClearLocalWorkOrders?.(),
-        },
-      ],
-    );
+    const title = 'Clear local work orders?';
+    const message =
+      'This deletes saved jobs on this device. Onboarding, workspace mode, and display name stay as they are.';
+    if (Platform.OS === 'web') {
+      if (typeof window !== 'undefined' && window.confirm(`${title}\n\n${message}`)) {
+        onClearLocalWorkOrders?.();
+      }
+      return;
+    }
+    Alert.alert(title, message, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Clear work orders',
+        style: 'destructive',
+        onPress: () => onClearLocalWorkOrders?.(),
+      },
+    ]);
   };
 
-  return (
-    <View style={styles.backdrop}>
-      <Pressable style={styles.backdropHit} onPress={handleClose} />
-      <View style={styles.sheet}>
-          <View style={styles.handle} />
+  const isScreen = presentation === 'screen';
 
+  return (
+    <View style={isScreen ? styles.screen : styles.backdrop}>
+      {isScreen ? null : <Pressable style={styles.backdropHit} onPress={handleClose} />}
+      <View style={isScreen ? styles.screenSheet : styles.sheet}>
+          {isScreen ? null : <View style={styles.handle} />}
+
+          {isScreen ? null : (
           <View style={styles.header}>
             <View>
               <Text style={styles.brand}>SOLIS NOIR • FLEET LENS</Text>
@@ -255,12 +290,21 @@ function HudSettingsSheet({
               <Text style={styles.closeLink}>Done</Text>
             </Pressable>
           </View>
+          )}
 
           <ScrollView
+            style={isScreen ? styles.screenScroll : undefined}
             contentContainerStyle={styles.scroll}
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
           >
+            {isScreen ? (
+              <View>
+                <Text style={styles.brand}>SOLIS NOIR • FLEET LENS</Text>
+                <Text style={styles.title}>Settings</Text>
+              </View>
+            ) : null}
+
             <Text style={styles.subtitle}>
               Configure how diagnostic steps render on the technician HUD, and
               choose which scan source Fleet Lens uses for VIN plates and work
@@ -599,6 +643,10 @@ const styles = StyleSheet.create({
   backdropHit: {
     flex: 1,
   },
+  screen: {
+    flex: 1,
+    backgroundColor: '#0B0F14',
+  },
   sheet: {
     backgroundColor: '#0B0F14',
     borderTopLeftRadius: 20,
@@ -607,6 +655,15 @@ const styles = StyleSheet.create({
     borderColor: '#1F2937',
     maxHeight: '92%',
     paddingBottom: 20,
+  },
+  screenSheet: {
+    flex: 1,
+    backgroundColor: '#0B0F14',
+    paddingTop: 8,
+    paddingBottom: 20,
+  },
+  screenScroll: {
+    flex: 1,
   },
   handle: {
     alignSelf: 'center',

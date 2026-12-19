@@ -11,20 +11,14 @@ import {
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ActiveTimerBanner } from '@/components/ActiveTimerBanner';
-import {
-  DEFAULT_HUD_SETTINGS,
-  HudSettingsModal,
-  type HudSettings,
-} from '@/components/HudSettingsModal';
+import { type HudSettings } from '@/components/HudSettingsModal';
 import { OnboardingFlow } from '@/components/OnboardingFlow';
 import type { TimeTagSelection } from '@/components/TimeTagSheet';
 import {
   chassisVinFor,
-  clearLocalJobStore,
   engineSerialFor,
   groupHistoryJobs,
   isOpenWorkOrder,
-  loadHudSettings,
   loadJobStore,
   matchesWorkOrderSearch,
   populatedUsageLabels,
@@ -33,24 +27,11 @@ import {
   vehicleLabelFor,
   type DiagnosticJob,
 } from '@/services/localJobs';
-import { useAuth } from '@/services/auth';
 import {
   isOnboardingComplete,
   markOnboardingComplete,
-  resetOnboarding,
 } from '@/services/onboarding';
-import {
-  DEFAULT_SCAN_SOURCE,
-  loadScanSource,
-  saveScanSource,
-  type ScanSource,
-} from '@/services/scanPreferences';
-import {
-  DEFAULT_TECH_IDENTITY,
-  loadTechIdentity,
-  saveTechDisplayName,
-  type TechIdentity,
-} from '@/services/techIdentity';
+import { saveTechDisplayName } from '@/services/techIdentity';
 import {
   formatDuration,
   jobOff,
@@ -71,38 +52,26 @@ function jobMetaFor(job: DiagnosticJob): string {
 
 export default function WorkOrdersDashboard() {
   const insets = useSafeAreaInsets();
-  const { signOut } = useAuth();
   const [hydrated, setHydrated] = useState(false);
   const [jobs, setJobs] = useState<DiagnosticJob[]>([]);
   const [activeJobId, setActiveJobId] = useState('');
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const [hudSettings, setHudSettings] = useState<HudSettings>(DEFAULT_HUD_SETTINGS);
-  const [scanSource, setScanSource] = useState<ScanSource>(DEFAULT_SCAN_SOURCE);
   const [timeEntries, setTimeEntries] = useState<TimeEntry[]>([]);
   const [activeEntry, setActiveEntry] = useState<TimeEntry | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
-  const [techIdentity, setTechIdentity] = useState<TechIdentity>(DEFAULT_TECH_IDENTITY);
   const [needsOnboarding, setNeedsOnboarding] = useState(false);
   const [query, setQuery] = useState('');
   const [pane, setPane] = useState<DashboardPane>('open');
   const [historyMode, setHistoryMode] = useState<HistoryGroupMode>('quarter');
 
   const hydrate = useCallback(async () => {
-    const [store, settings, tracker, preferredScanSource, identity, onboardingDone] =
-      await Promise.all([
-        loadJobStore(),
-        loadHudSettings(),
-        loadTimeTrackerState(),
-        loadScanSource(),
-        loadTechIdentity(),
-        isOnboardingComplete(),
-      ]);
+    const [store, tracker, onboardingDone] = await Promise.all([
+      loadJobStore(),
+      loadTimeTrackerState(),
+      isOnboardingComplete(),
+    ]);
     setNeedsOnboarding(!onboardingDone);
-    setTechIdentity(identity);
     setJobs(store.jobs);
     setActiveJobId(store.activeJobId);
-    setHudSettings(settings);
-    setScanSource(preferredScanSource);
     setTimeEntries(tracker.entries);
     setActiveEntry(tracker.activeEntry);
     setNowMs(Date.now());
@@ -145,43 +114,14 @@ export default function WorkOrdersDashboard() {
     router.push('/workorder');
   };
 
-  const handleHudSettingsChange = (settings: HudSettings) => {
-    setHudSettings(settings);
-    void saveHudSettings(settings);
-  };
-
-  const handleDisplayNameChange = async (name: string) => {
-    const identity = await saveTechDisplayName(name);
-    setTechIdentity(identity);
-  };
-
   const handleOnboardingComplete = async (result: {
     settings: HudSettings;
     displayName: string;
   }) => {
     await saveHudSettings(result.settings);
-    const identity = await saveTechDisplayName(result.displayName);
+    await saveTechDisplayName(result.displayName);
     await markOnboardingComplete();
-    setHudSettings(result.settings);
-    setTechIdentity(identity);
     setNeedsOnboarding(false);
-  };
-
-  const handleResetOnboarding = async () => {
-    await resetOnboarding();
-    setSettingsOpen(false);
-    setNeedsOnboarding(true);
-  };
-
-  const handleClearLocalWorkOrders = async () => {
-    const store = await clearLocalJobStore();
-    setJobs(store.jobs);
-    setActiveJobId(store.activeJobId);
-  };
-
-  const handleScanSourceChange = (source: ScanSource) => {
-    setScanSource(source);
-    void saveScanSource(source);
   };
 
   const handleJobOff = async () => {
@@ -263,9 +203,9 @@ export default function WorkOrdersDashboard() {
           <Text style={styles.title}>Work Orders</Text>
         </View>
         <TouchableOpacity
-          onPress={() => setSettingsOpen(true)}
+          onPress={() => router.push('/settings')}
           accessibilityRole="button"
-          accessibilityLabel="Open HUD settings"
+          accessibilityLabel="Open settings"
           style={styles.gearBtn}
           hitSlop={8}
         >
@@ -383,23 +323,6 @@ export default function WorkOrdersDashboard() {
           </>
         )}
       </ScrollView>
-
-      <HudSettingsModal
-        visible={settingsOpen}
-        onClose={() => setSettingsOpen(false)}
-        initialSettings={hudSettings}
-        onChange={handleHudSettingsChange}
-        scanSource={scanSource}
-        onScanSourceChange={handleScanSourceChange}
-        displayName={techIdentity.authorName}
-        onDisplayNameChange={(name) => void handleDisplayNameChange(name)}
-        onResetOnboarding={() => void handleResetOnboarding()}
-        onSignOut={() => {
-          setSettingsOpen(false);
-          void signOut();
-        }}
-        onClearLocalWorkOrders={() => void handleClearLocalWorkOrders()}
-      />
     </SafeAreaView>
   );
 }
