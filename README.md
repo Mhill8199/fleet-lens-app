@@ -1,56 +1,56 @@
-# Welcome to your Expo app 👋
+# Fleet Lens
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+Hands-free diagnostic co-pilot for commercial technicians. Fleet Lens keeps the job, fault, and next measurement in view so a tech can stay on the vehicle instead of paging through a phone.
 
-## Get started
+The current app is an Expo prototype: local diagnostic jobs, a three-line AR HUD preview, and a Supabase schema that is ready to wire up.
 
-1. Install dependencies
+## Tech stack
 
-   ```bash
-   npm install
-   ```
+- **Expo SDK 58** (`expo` `~58.1.4`) with **Expo Router** and **TypeScript**
+- **AsyncStorage** offline-first job log and HUD settings (`src/services/localJobs.ts`)
+- **Supabase** client plus starter schema (jobs, user-scoped manual chunks, diagnostic logs). The phone UI still reads and writes the local job store.
+- Target glasses: **Rokid RV101** monochrome green HUD. Bluetooth pairing in settings is a mock until a native development build lands.
 
-2. Start the app
+## Local development
 
-   ```bash
-   npx expo start
-   ```
-
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
+Package manager is **npm** (`package-lock.json`).
 
 ```bash
-npm run reset-project
+npm install
+npx expo start
 ```
 
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
+Optional environment (needed only when you point the client at a real Supabase project):
 
-### Other setup steps
+Copy `.env.example` to `.env`.
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+Fill in `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY`. Expo inlines `EXPO_PUBLIC_` variables into the client bundle. Do not put secret keys in `.env`.
 
-## Learn more
+Checks:
 
-To learn more about developing your project with Expo, look at the following resources:
+```bash
+npx expo lint
+npx tsc --noEmit
+```
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+Expo Go is enough for the current phone UI and HUD preview. Native Bluetooth to the RV101 will need an `eas build` development build. See [docs/ROKID_HUD_SPEC.md](docs/ROKID_HUD_SPEC.md).
 
-## Join the community
+## Repo layout
 
-Join our community of developers creating universal apps.
+```
+src/app/                 Expo Router screens (`index.tsx` diagnostic jobs / triage)
+src/components/          HudPreviewCard, HudSettingsModal, shared UI
+src/services/            localJobs.ts (AsyncStorage), supabase.ts (client)
+src/hooks/, src/constants/
+docs/                    Architecture and HUD constraints
+supabase/migrations/     20261219_init_fleet_lens.sql
+supabase/functions/      ask-copilot starter Edge Function
+.env.example             Supabase public URL and anon key placeholders
+```
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+Home (`src/app/index.tsx`) is the diagnostic flow: lock chassis / ESN / fault codes, then live triage with the HUD card (`STEP` / `SPEC` / `NEXT`). Explore is still the Expo starter tab.
+
+## Docs
+
+- [BYOL architecture](docs/BYOL_ARCHITECTURE.md) — OEM licenses, on-device vault, and what never goes to shared cloud storage
+- [Rokid HUD spec](docs/ROKID_HUD_SPEC.md) — three-line cards, character limits, shop-floor safety, Expo Go vs development build
