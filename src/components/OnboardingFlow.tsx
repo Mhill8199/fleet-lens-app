@@ -56,7 +56,7 @@ export function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
             <>
               <Text style={styles.title}>Choose your workspace</Text>
               <Text style={styles.subtitle}>
-                Fleet, mobile, auto shop, or gearhead. You can change this later
+                Fleet, mobile, independent shop, or gearhead. You can change this later
                 in Settings.
               </Text>
               <View style={styles.card}>

@@ -23,7 +23,7 @@ export const WORKSPACE_MODE_CARDS: {
   },
   {
     value: 'auto_shop',
-    title: 'Independent Auto Shop',
+    title: 'Independent Shop',
     hint: 'Quotes, MPI/photos, Rate Card, CPA export',
   },
   {
