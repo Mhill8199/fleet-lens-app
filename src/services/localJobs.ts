@@ -20,8 +20,13 @@ export type HudCardState = {
 export type DiagnosticJob = {
   id: string;
   vehicleYmm: string;
+  year: string;
+  make: string;
+  model: string;
   engineModel: string;
   esnVin: string;
+  mileage: string;
+  complaint: string;
   faultCode: string;
   logs: LogEntry[];
   hudState: HudCardState;
@@ -46,12 +51,54 @@ export function createJobId(): string {
   return `job-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
+export function composeVehicleYmm(year: string, make: string, model: string): string {
+  return [year, make, model].map((part) => part.trim()).filter(Boolean).join(' ');
+}
+
+function asString(value: unknown): string {
+  return typeof value === 'string' ? value : '';
+}
+
+export function normalizeJob(job: Partial<DiagnosticJob> | undefined): DiagnosticJob {
+  const blank = createBlankJob();
+  if (!job) return blank;
+
+  const year = asString(job.year);
+  const make = asString(job.make);
+  const model = asString(job.model);
+  const vehicleYmm =
+    asString(job.vehicleYmm) || composeVehicleYmm(year, make, model);
+
+  return {
+    ...blank,
+    ...job,
+    id: asString(job.id) || blank.id,
+    vehicleYmm,
+    year,
+    make,
+    model,
+    engineModel: asString(job.engineModel),
+    esnVin: asString(job.esnVin),
+    mileage: asString(job.mileage),
+    complaint: asString(job.complaint),
+    faultCode: asString(job.faultCode),
+    logs: Array.isArray(job.logs) ? job.logs : blank.logs,
+    hudState: job.hudState ?? blank.hudState,
+    updatedAt: asString(job.updatedAt) || blank.updatedAt,
+  };
+}
+
 export function createDemoJob(): DiagnosticJob {
   return {
     id: createJobId(),
     vehicleYmm: '2019 Kenworth T880',
+    year: '2019',
+    make: 'Kenworth',
+    model: 'T880',
     engineModel: 'Cummins X15',
     esnVin: '80123456',
+    mileage: '',
+    complaint: '',
     faultCode: '1922 / SPN 3251 FMI 0',
     logs: [
       {
@@ -69,8 +116,13 @@ export function createBlankJob(): DiagnosticJob {
   return {
     id: createJobId(),
     vehicleYmm: '',
+    year: '',
+    make: '',
+    model: '',
     engineModel: '',
     esnVin: '',
+    mileage: '',
+    complaint: '',
     faultCode: '',
     logs: [
       {
@@ -101,7 +153,11 @@ export async function loadJobStore(): Promise<LocalJobStore> {
       const demo = createDemoJob();
       return { activeJobId: demo.id, jobs: [demo] };
     }
-    return parsed;
+    const jobs = parsed.jobs.map((job) => normalizeJob(job));
+    const activeJobId = jobs.some((job) => job.id === parsed.activeJobId)
+      ? parsed.activeJobId
+      : jobs[0].id;
+    return { activeJobId, jobs };
   } catch {
     const demo = createDemoJob();
     return { activeJobId: demo.id, jobs: [demo] };

@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,
@@ -8,7 +7,9 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { CameraScannerModal } from '@/components/CameraScannerModal';
 import { HudPreviewCard } from '@/components/HudPreviewCard';
 import {
   DEFAULT_HUD_SETTINGS,
@@ -16,6 +17,7 @@ import {
   type HudSettings,
 } from '@/components/HudSettingsModal';
 import {
+  composeVehicleYmm,
   createBlankJob,
   loadHudSettings,
   loadJobStore,
@@ -24,6 +26,7 @@ import {
   type DiagnosticJob,
   type LogEntry,
 } from '@/services/localJobs';
+import type { ParsedScanResult } from '@/utils/scanParser';
 
 export default function FleetLensHome() {
   const [hydrated, setHydrated] = useState(false);
@@ -32,6 +35,7 @@ export default function FleetLensHome() {
   const [activeJobId, setActiveJobId] = useState<string>('');
   const [prompt, setPrompt] = useState('');
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [scannerOpen, setScannerOpen] = useState(false);
   const [hudSettings, setHudSettings] = useState<HudSettings>(DEFAULT_HUD_SETTINGS);
 
   const activeJob = useMemo(
@@ -71,6 +75,19 @@ export default function FleetLensHome() {
     );
   };
 
+  const updateVehiclePart = (
+    patch: Partial<Pick<DiagnosticJob, 'year' | 'make' | 'model'>>,
+  ) => {
+    if (!activeJob) return;
+    const year = patch.year ?? activeJob.year;
+    const make = patch.make ?? activeJob.make;
+    const model = patch.model ?? activeJob.model;
+    updateActiveJob({
+      ...patch,
+      vehicleYmm: composeVehicleYmm(year, make, model),
+    });
+  };
+
   const handleCreateJob = () => {
     const next = createBlankJob();
     setJobs((prev) => [next, ...prev]);
@@ -83,6 +100,28 @@ export default function FleetLensHome() {
     setActiveJobId(jobId);
     setMode('setup');
     setPrompt('');
+  };
+
+  const handleApplyScan = (result: ParsedScanResult) => {
+    if (!activeJob) return;
+
+    const year = result.year?.trim() || activeJob.year;
+    const make = result.make?.trim() || activeJob.make;
+    const model = result.model?.trim() || activeJob.model;
+    const vin = result.vin?.trim() || activeJob.esnVin;
+    const mileage = result.mileage?.trim() || activeJob.mileage;
+    const complaint = result.complaint?.trim() || activeJob.complaint;
+
+    updateActiveJob({
+      year,
+      make,
+      model,
+      vehicleYmm: composeVehicleYmm(year, make, model) || activeJob.vehicleYmm,
+      esnVin: vin,
+      mileage,
+      complaint,
+    });
+    setScannerOpen(false);
   };
 
   const handleSend = () => {
@@ -172,7 +211,44 @@ export default function FleetLensHome() {
 
           <Text style={styles.titleSmall}>Edit active job</Text>
 
+          <TouchableOpacity
+            style={styles.scanBtn}
+            onPress={() => setScannerOpen(true)}
+            accessibilityRole="button"
+            accessibilityLabel="Scan VIN or work order"
+          >
+            <Text style={styles.scanBtnText}>Scan VIN / Work Order</Text>
+          </TouchableOpacity>
+
           <View style={styles.card}>
+            <Text style={styles.label}>Year</Text>
+            <TextInput
+              style={styles.input}
+              value={activeJob.year}
+              onChangeText={(year) => updateVehiclePart({ year })}
+              placeholder="2019"
+              placeholderTextColor="#6B7280"
+              keyboardType="numeric"
+            />
+
+            <Text style={styles.label}>Make</Text>
+            <TextInput
+              style={styles.input}
+              value={activeJob.make}
+              onChangeText={(make) => updateVehiclePart({ make })}
+              placeholder="Kenworth"
+              placeholderTextColor="#6B7280"
+            />
+
+            <Text style={styles.label}>Model</Text>
+            <TextInput
+              style={styles.input}
+              value={activeJob.model}
+              onChangeText={(model) => updateVehiclePart({ model })}
+              placeholder="T880"
+              placeholderTextColor="#6B7280"
+            />
+
             <Text style={styles.label}>Vehicle (Year / Make / Model)</Text>
             <TextInput
               style={styles.input}
@@ -200,6 +276,26 @@ export default function FleetLensHome() {
               placeholderTextColor="#6B7280"
             />
 
+            <Text style={styles.label}>Mileage</Text>
+            <TextInput
+              style={styles.input}
+              value={activeJob.mileage}
+              onChangeText={(mileage) => updateActiveJob({ mileage })}
+              placeholder="412887"
+              placeholderTextColor="#6B7280"
+              keyboardType="numeric"
+            />
+
+            <Text style={styles.label}>Complaint / Concern</Text>
+            <TextInput
+              style={[styles.input, styles.multilineInput]}
+              value={activeJob.complaint}
+              onChangeText={(complaint) => updateActiveJob({ complaint })}
+              placeholder="Check engine lamp on. Loss of power on grade."
+              placeholderTextColor="#6B7280"
+              multiline
+            />
+
             <Text style={styles.label}>Active Fault Codes (J1939 / OBD-II)</Text>
             <TextInput
               style={styles.input}
@@ -217,6 +313,12 @@ export default function FleetLensHome() {
             <Text style={styles.primaryBtnText}>Start Live Triage →</Text>
           </TouchableOpacity>
         </ScrollView>
+
+        <CameraScannerModal
+          visible={scannerOpen}
+          onClose={() => setScannerOpen(false)}
+          onApply={handleApplyScan}
+        />
       </SafeAreaView>
     );
   }
@@ -322,6 +424,7 @@ const styles = StyleSheet.create({
     marginBottom: 14,
     fontSize: 15,
   },
+  multilineInput: { minHeight: 84, textAlignVertical: 'top' },
   primaryBtn: {
     backgroundColor: '#D4AF37',
     borderRadius: 12,
@@ -337,6 +440,15 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   secondaryBtnText: { color: '#D4AF37', fontSize: 13, fontWeight: '700' },
+  scanBtn: {
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#34D399',
+    backgroundColor: '#1A241E',
+    paddingVertical: 14,
+    alignItems: 'center',
+  },
+  scanBtnText: { color: '#6EE7B7', fontSize: 15, fontWeight: '800' },
   jobListHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',

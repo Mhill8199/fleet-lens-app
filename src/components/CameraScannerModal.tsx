@@ -1,0 +1,541 @@
+import { CameraView, useCameraPermissions } from 'expo-camera';
+import { Image } from 'expo-image';
+import React, { useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+
+import {
+  parseScanText,
+  SAMPLE_VIN_SCAN_TEXT,
+  SAMPLE_WORK_ORDER_SCAN_TEXT,
+  type ParsedScanResult,
+  type ScanMode,
+} from '@/utils/scanParser';
+
+export type CameraScannerModalProps = {
+  visible: boolean;
+  onClose: () => void;
+  onApply: (result: ParsedScanResult) => void;
+};
+
+const EMPTY_RESULT: ParsedScanResult = { rawText: '' };
+
+export function CameraScannerModal({
+  visible,
+  onClose,
+  onApply,
+}: CameraScannerModalProps) {
+  return (
+    <Modal
+      visible={visible}
+      animationType="slide"
+      presentationStyle="fullScreen"
+      onRequestClose={onClose}
+    >
+      {visible ? (
+        <CameraScannerSheet onClose={onClose} onApply={onApply} />
+      ) : null}
+    </Modal>
+  );
+}
+
+function CameraScannerSheet({
+  onClose,
+  onApply,
+}: Omit<CameraScannerModalProps, 'visible'>) {
+  const cameraRef = useRef<CameraView>(null);
+  const [permission, requestPermission] = useCameraPermissions();
+  const [mode, setMode] = useState<ScanMode>('vin');
+  const [torchOn, setTorchOn] = useState(false);
+  const [cameraReady, setCameraReady] = useState(false);
+  const [capturing, setCapturing] = useState(false);
+  const [photoUri, setPhotoUri] = useState<string | null>(null);
+  const [availableText, setAvailableText] = useState('');
+  const [parsed, setParsed] = useState<ParsedScanResult | null>(null);
+  const [statusMessage, setStatusMessage] = useState(
+    'Align the VIN plate or work order inside the reticle.',
+  );
+
+  const review = parsed ?? EMPTY_RESULT;
+
+  const applyParsedText = (text: string, nextMode: ScanMode = mode) => {
+    const next = parseScanText(text, nextMode);
+    setAvailableText(next.rawText);
+    setParsed(next);
+    setStatusMessage('Review the extracted fields, then apply them to the job.');
+  };
+
+  const handleModeChange = (nextMode: ScanMode) => {
+    setMode(nextMode);
+    if (availableText) {
+      applyParsedText(availableText, nextMode);
+    }
+  };
+
+  const handleSimulateScan = () => {
+    const sample =
+      mode === 'vin' ? SAMPLE_VIN_SCAN_TEXT : SAMPLE_WORK_ORDER_SCAN_TEXT;
+    applyParsedText(sample, mode);
+    setStatusMessage(
+      'Simulated Expo Go scan complete. Edit any field before applying.',
+    );
+  };
+
+  const handleCapture = async () => {
+    if (!cameraRef.current || !cameraReady || capturing) return;
+
+    setCapturing(true);
+    try {
+      const photo = await cameraRef.current.takePictureAsync({
+        quality: 0.7,
+        shutterSound: false,
+      });
+      if (photo?.uri) {
+        setPhotoUri(photo.uri);
+      }
+
+      if (availableText.trim()) {
+        applyParsedText(availableText, mode);
+        setStatusMessage(
+          'Photo captured. Parsed any barcode or available text for review.',
+        );
+      } else {
+        setParsed({ rawText: '' });
+        setStatusMessage(
+          'Photo captured. Expo Go cannot OCR the image, so use Simulate Scan or type the plate text below.',
+        );
+      }
+    } catch {
+      setStatusMessage(
+        'Camera capture failed. Use Simulate Scan to test parsing in Expo Go.',
+      );
+    } finally {
+      setCapturing(false);
+    }
+  };
+
+  const updateField = (key: keyof ParsedScanResult, value: string) => {
+    setParsed((prev) => ({
+      ...(prev ?? EMPTY_RESULT),
+      [key]: value,
+    }));
+  };
+
+  const handleApply = () => {
+    onApply({
+      ...review,
+      rawText: review.rawText || availableText,
+    });
+  };
+
+  const permissionGranted = Boolean(permission?.granted);
+
+  return (
+    <SafeAreaView style={styles.container}>
+      <View style={styles.header}>
+        <View>
+          <Text style={styles.brand}>SOLIS NOIR • FLEET LENS</Text>
+          <Text style={styles.title}>Scan VIN / Work Order</Text>
+        </View>
+        <Pressable
+          onPress={onClose}
+          hitSlop={12}
+          accessibilityRole="button"
+          accessibilityLabel="Close camera scanner"
+        >
+          <Text style={styles.closeLink}>Close</Text>
+        </Pressable>
+      </View>
+
+      <View style={styles.modeRow}>
+        <ModeChip
+          label="VIN Plate"
+          selected={mode === 'vin'}
+          onPress={() => handleModeChange('vin')}
+        />
+        <ModeChip
+          label="Work Order"
+          selected={mode === 'work_order'}
+          onPress={() => handleModeChange('work_order')}
+        />
+        <Pressable
+          style={[styles.torchBtn, torchOn && styles.torchBtnOn]}
+          onPress={() => setTorchOn((value) => !value)}
+          accessibilityRole="button"
+          accessibilityLabel="Toggle flashlight"
+        >
+          <Text style={[styles.torchBtnText, torchOn && styles.torchBtnTextOn]}>
+            {torchOn ? 'Torch On' : 'Torch'}
+          </Text>
+        </Pressable>
+      </View>
+
+      <View style={styles.previewWrap}>
+        {!permission ? (
+          <View style={styles.permissionBox}>
+            <ActivityIndicator color="#D4AF37" />
+            <Text style={styles.permissionText}>Checking camera permission…</Text>
+          </View>
+        ) : !permissionGranted ? (
+          <View style={styles.permissionBox}>
+            <Text style={styles.permissionText}>
+              Camera access is needed to photograph a VIN plate or work order.
+              Simulate Scan still works in Expo Go.
+            </Text>
+            <Pressable style={styles.secondaryBtn} onPress={requestPermission}>
+              <Text style={styles.secondaryBtnText}>Grant Camera Access</Text>
+            </Pressable>
+          </View>
+        ) : photoUri ? (
+          <Image source={{ uri: photoUri }} style={styles.preview} contentFit="cover" />
+        ) : (
+          <CameraView
+            ref={cameraRef}
+            style={styles.preview}
+            facing="back"
+            mode="picture"
+            enableTorch={torchOn}
+            barcodeScannerSettings={{
+              barcodeTypes: ['code39', 'code128', 'pdf417', 'qr', 'datamatrix'],
+            }}
+            onCameraReady={() => setCameraReady(true)}
+            onMountError={() => {
+              setCameraReady(false);
+              setStatusMessage(
+                'Camera preview is unavailable. Use Simulate Scan in Expo Go.',
+              );
+            }}
+            onBarcodeScanned={({ data }) => {
+              if (!data || data === availableText) return;
+              applyParsedText(data, mode);
+              setStatusMessage('Barcode text captured. Review the parsed fields.');
+            }}
+          />
+        )}
+
+        <View pointerEvents="none" style={styles.reticle}>
+          <View style={[styles.corner, styles.cornerTL]} />
+          <View style={[styles.corner, styles.cornerTR]} />
+          <View style={[styles.corner, styles.cornerBL]} />
+          <View style={[styles.corner, styles.cornerBR]} />
+        </View>
+      </View>
+
+      <Text style={styles.status}>{statusMessage}</Text>
+
+      <View style={styles.actionRow}>
+        <Pressable
+          style={[
+            styles.captureBtn,
+            (!permissionGranted || capturing) && styles.btnDisabled,
+          ]}
+          onPress={handleCapture}
+          disabled={!permissionGranted || capturing}
+        >
+          <Text style={styles.captureBtnText}>
+            {capturing ? 'Capturing…' : 'Capture Photo'}
+          </Text>
+        </Pressable>
+        {photoUri ? (
+          <Pressable
+            style={styles.secondaryBtn}
+            onPress={() => {
+              setPhotoUri(null);
+              setCameraReady(false);
+            }}
+          >
+            <Text style={styles.secondaryBtnText}>Retake</Text>
+          </Pressable>
+        ) : null}
+      </View>
+
+      <Pressable style={styles.simulateBtn} onPress={handleSimulateScan}>
+        <Text style={styles.simulateBtnText}>Simulate Scan (Expo Go)</Text>
+      </Pressable>
+
+      <ScrollView
+        style={styles.reviewScroll}
+        contentContainerStyle={styles.reviewContent}
+        keyboardShouldPersistTaps="handled"
+      >
+        <Text style={styles.sectionTitle}>Parsed fields</Text>
+        <Field
+          label="Year"
+          value={review.year ?? ''}
+          onChangeText={(value) => updateField('year', value)}
+        />
+        <Field
+          label="Make"
+          value={review.make ?? ''}
+          onChangeText={(value) => updateField('make', value)}
+        />
+        <Field
+          label="Model"
+          value={review.model ?? ''}
+          onChangeText={(value) => updateField('model', value)}
+        />
+        <Field
+          label="VIN"
+          value={review.vin ?? ''}
+          onChangeText={(value) => updateField('vin', value)}
+          autoCapitalize="characters"
+        />
+        {mode === 'work_order' ? (
+          <>
+            <Field
+              label="Mileage"
+              value={review.mileage ?? ''}
+              onChangeText={(value) => updateField('mileage', value)}
+              keyboardType="numeric"
+            />
+            <Field
+              label="Complaint"
+              value={review.complaint ?? ''}
+              onChangeText={(value) => updateField('complaint', value)}
+              multiline
+            />
+          </>
+        ) : null}
+
+        <Text style={styles.label}>Available scan text</Text>
+        <TextInput
+          style={[styles.input, styles.rawInput]}
+          value={availableText}
+          onChangeText={setAvailableText}
+          placeholder="Barcode text, pasted OCR, or simulated scan text"
+          placeholderTextColor="#6B7280"
+          multiline
+        />
+        <Pressable
+          style={styles.secondaryBtn}
+          onPress={() => {
+            if (!availableText.trim()) return;
+            applyParsedText(availableText, mode);
+          }}
+        >
+          <Text style={styles.secondaryBtnText}>Parse Available Text</Text>
+        </Pressable>
+
+        <Pressable style={styles.primaryBtn} onPress={handleApply}>
+          <Text style={styles.primaryBtnText}>Apply to Job</Text>
+        </Pressable>
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+function ModeChip({
+  label,
+  selected,
+  onPress,
+}: {
+  label: string;
+  selected: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      style={[styles.modeChip, selected && styles.modeChipSelected]}
+      accessibilityRole="radio"
+      accessibilityState={{ selected }}
+    >
+      <Text style={[styles.modeChipText, selected && styles.modeChipTextSelected]}>
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
+function Field({
+  label,
+  value,
+  onChangeText,
+  autoCapitalize,
+  keyboardType,
+  multiline,
+}: {
+  label: string;
+  value: string;
+  onChangeText: (value: string) => void;
+  autoCapitalize?: 'none' | 'sentences' | 'words' | 'characters';
+  keyboardType?: 'default' | 'numeric';
+  multiline?: boolean;
+}) {
+  return (
+    <View>
+      <Text style={styles.label}>{label}</Text>
+      <TextInput
+        style={[styles.input, multiline && styles.rawInput]}
+        value={value}
+        onChangeText={onChangeText}
+        autoCapitalize={autoCapitalize}
+        keyboardType={keyboardType}
+        multiline={multiline}
+        placeholderTextColor="#6B7280"
+      />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: '#0B0F14' },
+  header: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    paddingHorizontal: 20,
+    paddingTop: 8,
+    paddingBottom: 8,
+  },
+  brand: { color: '#D4AF37', fontSize: 11, fontWeight: '700', letterSpacing: 1.5 },
+  title: { color: '#F9FAFB', fontSize: 22, fontWeight: '800', marginTop: 4 },
+  closeLink: { color: '#D4AF37', fontSize: 15, fontWeight: '700', marginTop: 10 },
+  modeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 20,
+    marginBottom: 10,
+  },
+  modeChip: {
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: '#374151',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    backgroundColor: '#131922',
+  },
+  modeChipSelected: {
+    borderColor: '#D4AF37',
+    backgroundColor: '#16140C',
+  },
+  modeChipText: { color: '#D1D5DB', fontSize: 13, fontWeight: '700' },
+  modeChipTextSelected: { color: '#D4AF37' },
+  torchBtn: {
+    marginLeft: 'auto',
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: '#2E4C38',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    backgroundColor: '#131922',
+  },
+  torchBtnOn: {
+    backgroundColor: '#1A241E',
+    borderColor: '#34D399',
+  },
+  torchBtnText: { color: '#9CA3AF', fontSize: 13, fontWeight: '700' },
+  torchBtnTextOn: { color: '#6EE7B7' },
+  previewWrap: {
+    marginHorizontal: 20,
+    height: 220,
+    borderRadius: 16,
+    overflow: 'hidden',
+    backgroundColor: '#05070A',
+    borderWidth: 1,
+    borderColor: '#1F2937',
+  },
+  preview: { flex: 1 },
+  permissionBox: {
+    flex: 1,
+    padding: 16,
+    justifyContent: 'center',
+    gap: 12,
+  },
+  permissionText: { color: '#D1D5DB', fontSize: 14, lineHeight: 20 },
+  reticle: {
+    ...StyleSheet.absoluteFill,
+    margin: 22,
+  },
+  corner: {
+    position: 'absolute',
+    width: 28,
+    height: 28,
+    borderColor: '#D4AF37',
+  },
+  cornerTL: { top: 0, left: 0, borderTopWidth: 3, borderLeftWidth: 3 },
+  cornerTR: { top: 0, right: 0, borderTopWidth: 3, borderRightWidth: 3 },
+  cornerBL: { bottom: 0, left: 0, borderBottomWidth: 3, borderLeftWidth: 3 },
+  cornerBR: { bottom: 0, right: 0, borderBottomWidth: 3, borderRightWidth: 3 },
+  status: {
+    color: '#9CA3AF',
+    fontSize: 12,
+    lineHeight: 18,
+    paddingHorizontal: 20,
+    marginTop: 10,
+  },
+  actionRow: {
+    flexDirection: 'row',
+    gap: 10,
+    paddingHorizontal: 20,
+    marginTop: 10,
+  },
+  captureBtn: {
+    flex: 1,
+    backgroundColor: '#D4AF37',
+    borderRadius: 12,
+    paddingVertical: 12,
+    alignItems: 'center',
+  },
+  captureBtnText: { color: '#0B0F14', fontSize: 15, fontWeight: '800' },
+  simulateBtn: {
+    marginHorizontal: 20,
+    marginTop: 10,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#34D399',
+    backgroundColor: '#1A241E',
+    paddingVertical: 12,
+    alignItems: 'center',
+  },
+  simulateBtnText: { color: '#6EE7B7', fontSize: 15, fontWeight: '800' },
+  reviewScroll: { flex: 1, marginTop: 8 },
+  reviewContent: { paddingHorizontal: 20, paddingBottom: 24, gap: 4 },
+  sectionTitle: {
+    color: '#D1D5DB',
+    fontSize: 13,
+    fontWeight: '700',
+    letterSpacing: 0.4,
+    marginBottom: 8,
+  },
+  label: { color: '#D1D5DB', fontSize: 12, fontWeight: '600', marginBottom: 6 },
+  input: {
+    backgroundColor: '#131922',
+    color: '#F9FAFB',
+    borderRadius: 10,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: '#374151',
+    marginBottom: 10,
+    fontSize: 15,
+  },
+  rawInput: { minHeight: 72, textAlignVertical: 'top' },
+  primaryBtn: {
+    backgroundColor: '#D4AF37',
+    borderRadius: 12,
+    paddingVertical: 15,
+    alignItems: 'center',
+    marginTop: 8,
+  },
+  primaryBtnText: { color: '#0B0F14', fontSize: 16, fontWeight: '800' },
+  secondaryBtn: {
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#D4AF37',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    alignItems: 'center',
+  },
+  secondaryBtnText: { color: '#D4AF37', fontSize: 13, fontWeight: '700' },
+  btnDisabled: { opacity: 0.5 },
+});
