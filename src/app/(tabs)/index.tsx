@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import { router, useFocusEffect } from 'expo-router';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ScrollView,
   StyleSheet,
@@ -18,10 +19,10 @@ import {
   HudSettingsModal,
   type HudSettings,
 } from '@/components/HudSettingsModal';
+import { lookupFault } from '@/data/demoFaults';
 import {
   composeVehicleYmm,
   createBlankJob,
-  createLineItemId,
   loadHudSettings,
   loadJobStore,
   saveHudSettings,
@@ -40,15 +41,10 @@ import {
   formatDuration,
   jobOff,
   jobOn,
-  laborStatusLabel,
   loadTimeTrackerState,
-  systemTagLabel,
-  timeTypeLabel,
   totalSecondsForJob,
-  totalSecondsForLineItem,
   updateActiveEntryTags,
   type TimeEntry,
-  type WorkOrderLineItem,
 } from '@/services/timeTracker';
 import type { ParsedScanResult } from '@/utils/scanParser';
 
@@ -69,9 +65,6 @@ export default function FleetLensHome() {
   const [scanSource, setScanSource] = useState<ScanSource>(DEFAULT_SCAN_SOURCE);
   const [timeEntries, setTimeEntries] = useState<TimeEntry[]>([]);
   const [activeEntry, setActiveEntry] = useState<TimeEntry | null>(null);
-  const [selectedLineItemId, setSelectedLineItemId] = useState<string | null>(null);
-  const [lineItemDraft, setLineItemDraft] = useState('');
-  const [timeLogOpen, setTimeLogOpen] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   const activeJob = useMemo(
@@ -79,43 +72,31 @@ export default function FleetLensHome() {
     [jobs, activeJobId],
   );
 
-  const selectedLineItem = useMemo(
-    () =>
-      activeJob?.lineItems.find((item) => item.id === selectedLineItemId) ?? null,
-    [activeJob, selectedLineItemId],
-  );
+  const matchedFault = activeJob?.faultCode
+    ? lookupFault(activeJob.faultCode)
+    : undefined;
 
-  const clockedOntoSelection = Boolean(
-    activeEntry &&
-      activeJob &&
-      activeEntry.jobId === activeJob.id &&
-      (activeEntry.lineItemId ?? null) === (selectedLineItem?.id ?? null),
-  );
-
-  useEffect(() => {
-    let cancelled = false;
-
-    (async () => {
-      const [store, settings, tracker, preferredScanSource] = await Promise.all([
-        loadJobStore(),
-        loadHudSettings(),
-        loadTimeTrackerState(),
-        loadScanSource(),
-      ]);
-      if (cancelled) return;
-      setJobs(store.jobs);
-      setActiveJobId(store.activeJobId);
-      setHudSettings(settings);
-      setScanSource(preferredScanSource);
-      setTimeEntries(tracker.entries);
-      setActiveEntry(tracker.activeEntry);
-      setHydrated(true);
-    })();
-
-    return () => {
-      cancelled = true;
-    };
+  const hydrate = useCallback(async () => {
+    const [store, settings, tracker, preferredScanSource] = await Promise.all([
+      loadJobStore(),
+      loadHudSettings(),
+      loadTimeTrackerState(),
+      loadScanSource(),
+    ]);
+    setJobs(store.jobs);
+    setActiveJobId(store.activeJobId);
+    setHudSettings(settings);
+    setScanSource(preferredScanSource);
+    setTimeEntries(tracker.entries);
+    setActiveEntry(tracker.activeEntry);
+    setHydrated(true);
   }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      void hydrate();
+    }, [hydrate]),
+  );
 
   useEffect(() => {
     if (!hydrated || !activeJobId || jobs.length === 0) return;
@@ -156,16 +137,12 @@ export default function FleetLensHome() {
     setActiveJobId(next.id);
     setMode('setup');
     setPrompt('');
-    setSelectedLineItemId(null);
-    setLineItemDraft('');
   };
 
   const handleSelectJob = (jobId: string) => {
     setActiveJobId(jobId);
     setMode('setup');
     setPrompt('');
-    setSelectedLineItemId(null);
-    setLineItemDraft('');
   };
 
   const handleApplyScan = (result: ParsedScanResult) => {
@@ -234,26 +211,6 @@ export default function FleetLensHome() {
     setNowMs(Date.now());
   };
 
-  const handleJobOn = async () => {
-    if (!activeJob) return;
-    const tracker = await jobOn({
-      jobId: activeJob.id,
-      jobLabel: jobLabelFor(activeJob),
-      lineItemId: selectedLineItem?.id,
-      lineItemLabel: selectedLineItem?.title,
-      systemTag: selectedLineItem?.systemTag,
-    });
-    applyTrackerState(tracker.entries, tracker.activeEntry);
-
-    if (selectedLineItem && selectedLineItem.status === 'open') {
-      updateActiveJob({
-        lineItems: activeJob.lineItems.map((item) =>
-          item.id === selectedLineItem.id ? { ...item, status: 'in_progress' } : item,
-        ),
-      });
-    }
-  };
-
   const handleJobOff = async () => {
     const tracker = await jobOff();
     applyTrackerState(tracker.entries, tracker.activeEntry);
@@ -268,26 +225,16 @@ export default function FleetLensHome() {
     applyTrackerState(tracker.entries, tracker.activeEntry);
   };
 
-  const handleJobToggle = () => {
-    if (clockedOntoSelection) {
-      void handleJobOff();
-      return;
-    }
-    void handleJobOn();
-  };
-
-  const handleAddLineItem = () => {
+  const handleStartTriage = async () => {
     if (!activeJob) return;
-    const title = lineItemDraft.trim();
-    if (!title) return;
-    const next: WorkOrderLineItem = {
-      id: createLineItemId(),
-      title,
-      status: 'open',
-    };
-    updateActiveJob({ lineItems: [...activeJob.lineItems, next] });
-    setSelectedLineItemId(next.id);
-    setLineItemDraft('');
+    const tracker = await jobOn({
+      jobId: activeJob.id,
+      jobLabel: jobLabelFor(activeJob),
+      laborStatus: 'diagnostics',
+      timeType: 'billable',
+    });
+    applyTrackerState(tracker.entries, tracker.activeEntry);
+    setMode('triage');
   };
 
   if (!hydrated || !activeJob) {
@@ -301,135 +248,17 @@ export default function FleetLensHome() {
     );
   }
 
-  const recentEntries = [...timeEntries].reverse().slice(0, 12);
-  const jobTotal = formatDuration(totalSecondsForJob(timeEntries, activeJob.id, nowMs));
   const leftPaneWidth = Math.min(Math.round(width * 0.38), 420);
 
-  const timeTrackingCard = (
-    <View style={styles.card}>
-      <View style={styles.jobListHeader}>
-        <Text style={styles.sectionTitle}>Job time</Text>
-        <Text style={styles.totalText}>{jobTotal}</Text>
-      </View>
-      <Text style={styles.subtitle}>
-        Clock onto the whole vehicle, or pick a work order line item first.
-      </Text>
-
-      <TouchableOpacity
-        style={[
-          styles.lineChip,
-          !selectedLineItemId && styles.lineChipSelected,
-        ]}
-        onPress={() => setSelectedLineItemId(null)}
-      >
-        <Text
-          style={[
-            styles.lineChipTitle,
-            !selectedLineItemId && styles.lineChipTitleSelected,
-          ]}
-        >
-          Whole vehicle
-        </Text>
-        <Text style={styles.jobChipMeta}>
-          {formatDuration(totalSecondsForJob(timeEntries, activeJob.id, nowMs))} logged
-        </Text>
-      </TouchableOpacity>
-
-      {activeJob.lineItems.map((item) => {
-        const selected = item.id === selectedLineItemId;
-        return (
-          <TouchableOpacity
-            key={item.id}
-            style={[styles.lineChip, selected && styles.lineChipSelected]}
-            onPress={() => setSelectedLineItemId(item.id)}
-          >
-            <Text style={[styles.lineChipTitle, selected && styles.lineChipTitleSelected]}>
-              {item.title}
-            </Text>
-            <Text style={styles.jobChipMeta}>
-              {item.status.replace('_', ' ')} •{' '}
-              {formatDuration(
-                totalSecondsForLineItem(timeEntries, activeJob.id, item.id, nowMs),
-              )}
-            </Text>
-          </TouchableOpacity>
-        );
-      })}
-
-      <View style={styles.inputRow}>
-        <TextInput
-          style={[styles.input, { flex: 1, marginBottom: 0 }]}
-          value={lineItemDraft}
-          onChangeText={setLineItemDraft}
-          placeholder="Add line item (e.g. DPF regen)"
-          placeholderTextColor="#6B7280"
-        />
-        <TouchableOpacity style={styles.sendBtn} onPress={handleAddLineItem}>
-          <Text style={styles.sendBtnText}>Add</Text>
-        </TouchableOpacity>
-      </View>
-
-      <TouchableOpacity
-        style={[styles.jobOnBtn, clockedOntoSelection && styles.jobOnBtnActive]}
-        onPress={handleJobToggle}
-        accessibilityRole="button"
-        accessibilityLabel={clockedOntoSelection ? 'Job Off' : 'Job On'}
-      >
-        <Text
-          style={[
-            styles.jobOnBtnText,
-            clockedOntoSelection && styles.jobOnBtnTextActive,
-          ]}
-        >
-          {clockedOntoSelection ? 'Job Off' : 'Job On'}
-        </Text>
-      </TouchableOpacity>
-
-      <TouchableOpacity
-        style={styles.logToggle}
-        onPress={() => setTimeLogOpen((open) => !open)}
-        accessibilityRole="button"
-        accessibilityLabel="Toggle recent time log"
-      >
-        <Text style={styles.logToggleText}>
-          {timeLogOpen ? 'Hide recent time log' : 'Show recent time log'}
-        </Text>
-      </TouchableOpacity>
-
-      {timeLogOpen ? (
-        <View style={styles.timeLog}>
-          {recentEntries.length === 0 ? (
-            <Text style={styles.jobChipMeta}>No time entries yet.</Text>
-          ) : (
-            recentEntries.map((entry) => (
-              <View key={entry.id} style={styles.timeLogRow}>
-                <Text style={styles.timeLogTitle}>
-                  {entry.jobLabel}
-                  {entry.lineItemLabel ? ` • ${entry.lineItemLabel}` : ''}
-                </Text>
-                <Text style={styles.jobChipMeta}>
-                  {entry.endedAt
-                    ? formatDuration(entry.durationSeconds ?? 0)
-                    : `${formatDuration(
-                        Math.max(
-                          0,
-                          Math.floor((nowMs - Date.parse(entry.startedAt)) / 1000),
-                        ),
-                      )} running`}
-                </Text>
-                <View style={styles.tagBadgeRow}>
-                  <Text style={styles.tagBadge}>{laborStatusLabel(entry.laborStatus)}</Text>
-                  {systemTagLabel(entry.systemTag) ? (
-                    <Text style={styles.tagBadge}>{systemTagLabel(entry.systemTag)}</Text>
-                  ) : null}
-                  <Text style={styles.tagBadge}>{timeTypeLabel(entry.timeType)}</Text>
-                </View>
-              </View>
-            ))
-          )}
-        </View>
-      ) : null}
-    </View>
+  const openWorkOrderButton = (
+    <TouchableOpacity
+      style={styles.scanBtn}
+      onPress={() => router.push('/workorder')}
+      accessibilityRole="button"
+      accessibilityLabel="Open Work Order"
+    >
+      <Text style={styles.scanBtnText}>Open Work Order</Text>
+    </TouchableOpacity>
   );
 
   const savedJobsSection = (
@@ -563,6 +392,13 @@ export default function FleetLensHome() {
           placeholder="1922 / SPN 3251 FMI 0"
           placeholderTextColor="#6B7280"
         />
+        {matchedFault ? (
+          <Text style={styles.jobChipMeta}>
+            Fault lookup: {matchedFault.code} • {matchedFault.title} • {matchedFault.spnFmi}
+          </Text>
+        ) : activeJob.faultCode.trim() ? (
+          <Text style={styles.jobChipMeta}>No demo fault match for this code yet.</Text>
+        ) : null}
       </View>
     </>
   );
@@ -652,10 +488,11 @@ export default function FleetLensHome() {
               items and triage on the right.
             </Text>
             {jobSetupSection}
+            {openWorkOrderButton}
             {mode === 'setup' ? (
               <TouchableOpacity
                 style={styles.primaryBtn}
-                onPress={() => setMode('triage')}
+                onPress={() => void handleStartTriage()}
               >
                 <Text style={styles.primaryBtnText}>Start Live Triage →</Text>
               </TouchableOpacity>
@@ -691,7 +528,6 @@ export default function FleetLensHome() {
                 <Text style={styles.gearIcon}>⚙</Text>
               </TouchableOpacity>
             </View>
-            {timeTrackingCard}
             {hudCard}
             {mode === 'triage' ? (
               triageNotesSection
@@ -725,12 +561,12 @@ export default function FleetLensHome() {
           </Text>
 
           {savedJobsSection}
-          {timeTrackingCard}
           {jobSetupSection}
+          {openWorkOrderButton}
 
           <TouchableOpacity
             style={styles.primaryBtn}
-            onPress={() => setMode('triage')}
+            onPress={() => void handleStartTriage()}
           >
             <Text style={styles.primaryBtnText}>Start Live Triage →</Text>
           </TouchableOpacity>
@@ -773,7 +609,7 @@ export default function FleetLensHome() {
         </View>
 
         {hudCard}
-        {timeTrackingCard}
+        {openWorkOrderButton}
         {triageNotesSection}
       </ScrollView>
       {settingsModal}

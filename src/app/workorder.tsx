@@ -1,0 +1,475 @@
+import { router, useFocusEffect } from 'expo-router';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+
+import { ActiveTimerBanner } from '@/components/ActiveTimerBanner';
+import type { TimeTagSelection } from '@/components/TimeTagSheet';
+import { useResponsive } from '@/hooks/useResponsive';
+import {
+  createLineItemId,
+  loadJobStore,
+  saveJobStore,
+  type DiagnosticJob,
+} from '@/services/localJobs';
+import {
+  formatDuration,
+  jobOff,
+  jobOn,
+  laborStatusLabel,
+  loadTimeTrackerState,
+  systemTagLabel,
+  timeTypeLabel,
+  totalSecondsForJob,
+  totalSecondsForLineItem,
+  updateActiveEntryTags,
+  type TimeEntry,
+  type WorkOrderLineItem,
+} from '@/services/timeTracker';
+
+function jobLabelFor(job: DiagnosticJob): string {
+  return job.vehicleYmm.trim() || 'Untitled job';
+}
+
+export default function WorkOrderScreen() {
+  const { width, isTablet } = useResponsive();
+  const [hydrated, setHydrated] = useState(false);
+  const [jobs, setJobs] = useState<DiagnosticJob[]>([]);
+  const [activeJobId, setActiveJobId] = useState('');
+  const [timeEntries, setTimeEntries] = useState<TimeEntry[]>([]);
+  const [activeEntry, setActiveEntry] = useState<TimeEntry | null>(null);
+  const [lineItemDraft, setLineItemDraft] = useState('');
+  const [timeLogOpen, setTimeLogOpen] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  const activeJob = useMemo(
+    () => jobs.find((job) => job.id === activeJobId) ?? jobs[0],
+    [jobs, activeJobId],
+  );
+
+  const hydrate = useCallback(async () => {
+    const [store, tracker] = await Promise.all([
+      loadJobStore(),
+      loadTimeTrackerState(),
+    ]);
+    setJobs(store.jobs);
+    setActiveJobId(store.activeJobId);
+    setTimeEntries(tracker.entries);
+    setActiveEntry(tracker.activeEntry);
+    setHydrated(true);
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      void hydrate();
+    }, [hydrate]),
+  );
+
+  useEffect(() => {
+    if (!hydrated || !activeJobId || jobs.length === 0) return;
+    void saveJobStore({ activeJobId, jobs });
+  }, [hydrated, activeJobId, jobs]);
+
+  useEffect(() => {
+    const timer = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const updateActiveJob = (patch: Partial<DiagnosticJob>) => {
+    setJobs((prev) =>
+      prev.map((job) =>
+        job.id === activeJobId
+          ? { ...job, ...patch, updatedAt: new Date().toISOString() }
+          : job,
+      ),
+    );
+  };
+
+  const applyTrackerState = (entries: TimeEntry[], nextActive: TimeEntry | null) => {
+    setTimeEntries(entries);
+    setActiveEntry(nextActive);
+    setNowMs(Date.now());
+  };
+
+  const handleJobOff = async () => {
+    const tracker = await jobOff();
+    applyTrackerState(tracker.entries, tracker.activeEntry);
+  };
+
+  const handleUpdateTags = async (next: TimeTagSelection) => {
+    const tracker = await updateActiveEntryTags({
+      laborStatus: next.laborStatus,
+      systemTag: next.systemTag ?? null,
+      timeType: next.timeType,
+    });
+    applyTrackerState(tracker.entries, tracker.activeEntry);
+  };
+
+  const clockedOnto = (lineItemId: string | null) =>
+    Boolean(
+      activeEntry &&
+        activeJob &&
+        activeEntry.jobId === activeJob.id &&
+        (activeEntry.lineItemId ?? null) === lineItemId,
+    );
+
+  const handleJobOn = async (lineItem: WorkOrderLineItem | null) => {
+    if (!activeJob) return;
+    if (clockedOnto(lineItem?.id ?? null)) {
+      await handleJobOff();
+      return;
+    }
+
+    const tracker = await jobOn({
+      jobId: activeJob.id,
+      jobLabel: jobLabelFor(activeJob),
+      lineItemId: lineItem?.id,
+      lineItemLabel: lineItem?.title,
+      systemTag: lineItem?.systemTag,
+      laborStatus: 'repair',
+      timeType: 'billable',
+    });
+    applyTrackerState(tracker.entries, tracker.activeEntry);
+
+    if (lineItem && lineItem.status === 'open') {
+      updateActiveJob({
+        lineItems: activeJob.lineItems.map((item) =>
+          item.id === lineItem.id ? { ...item, status: 'in_progress' } : item,
+        ),
+      });
+    }
+  };
+
+  const handleAddLineItem = () => {
+    if (!activeJob) return;
+    const title = lineItemDraft.trim();
+    if (!title) return;
+    const next: WorkOrderLineItem = {
+      id: createLineItemId(),
+      title,
+      status: 'open',
+    };
+    updateActiveJob({ lineItems: [...activeJob.lineItems, next] });
+    setLineItemDraft('');
+  };
+
+  if (!hydrated || !activeJob) {
+    return (
+      <SafeAreaView style={styles.container}>
+        <View style={styles.loading}>
+          <Text style={styles.brand}>SOLIS NOIR • FLEET LENS</Text>
+          <Text style={styles.subtitle}>Loading work order…</Text>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  const recentEntries = [...timeEntries].reverse().slice(0, 12);
+  const jobTotal = formatDuration(totalSecondsForJob(timeEntries, activeJob.id, nowMs));
+  const leftPaneWidth = Math.min(Math.round(width * 0.38), 420);
+  const vehicleClocked = clockedOnto(null);
+
+  const summaryCard = (
+    <View style={styles.card}>
+      <Text style={styles.brand}>
+        {(activeJob.engineModel || 'ENGINE').toUpperCase()} • ESN {activeJob.esnVin || '—'}
+      </Text>
+      <Text style={styles.title}>{jobLabelFor(activeJob)}</Text>
+      <Text style={styles.subtitle}>
+        Clock onto the whole vehicle or a line item. Job On clocks off the previous timer.
+      </Text>
+      <View style={styles.totalRow}>
+        <Text style={styles.sectionTitle}>Vehicle total</Text>
+        <Text style={styles.totalText}>{jobTotal}</Text>
+      </View>
+      {activeJob.lineItems.map((item) => (
+        <View key={item.id} style={styles.totalRow}>
+          <Text style={styles.jobChipMeta}>{item.title}</Text>
+          <Text style={styles.jobChipMeta}>
+            {formatDuration(
+              totalSecondsForLineItem(timeEntries, activeJob.id, item.id, nowMs),
+            )}
+          </Text>
+        </View>
+      ))}
+        <TouchableOpacity onPress={() => router.push('/(tabs)/index')}>
+        <Text style={styles.backLink}>← Back to Triage</Text>
+      </TouchableOpacity>
+    </View>
+  );
+
+  const lineItemsCard = (
+    <View style={styles.card}>
+      <View style={styles.jobListHeader}>
+        <Text style={styles.sectionTitle}>Work order line items</Text>
+        <Text style={styles.totalText}>{jobTotal}</Text>
+      </View>
+
+      <View style={[styles.lineChip, vehicleClocked && styles.lineChipSelected]}>
+        <Text
+          style={[styles.lineChipTitle, vehicleClocked && styles.lineChipTitleSelected]}
+        >
+          Whole vehicle
+        </Text>
+        <Text style={styles.jobChipMeta}>
+          {formatDuration(totalSecondsForJob(timeEntries, activeJob.id, nowMs))} logged
+        </Text>
+        <TouchableOpacity
+          style={[styles.jobOnBtn, vehicleClocked && styles.jobOnBtnActive]}
+          onPress={() => void handleJobOn(null)}
+          accessibilityRole="button"
+          accessibilityLabel={vehicleClocked ? 'Job Off' : 'Job On whole vehicle'}
+        >
+          <Text style={styles.jobOnBtnText}>{vehicleClocked ? 'Job Off' : 'Job On'}</Text>
+        </TouchableOpacity>
+      </View>
+
+      {activeJob.lineItems.map((item) => {
+        const clocked = clockedOnto(item.id);
+        return (
+          <View
+            key={item.id}
+            style={[styles.lineChip, clocked && styles.lineChipSelected]}
+          >
+            <Text style={[styles.lineChipTitle, clocked && styles.lineChipTitleSelected]}>
+              {item.title}
+            </Text>
+            <Text style={styles.jobChipMeta}>
+              {item.status.replace('_', ' ')} •{' '}
+              {formatDuration(
+                totalSecondsForLineItem(timeEntries, activeJob.id, item.id, nowMs),
+              )}
+            </Text>
+            <TouchableOpacity
+              style={[styles.jobOnBtn, clocked && styles.jobOnBtnActive]}
+              onPress={() => void handleJobOn(item)}
+              accessibilityRole="button"
+              accessibilityLabel={clocked ? 'Job Off' : `Job On ${item.title}`}
+            >
+              <Text style={styles.jobOnBtnText}>{clocked ? 'Job Off' : 'Job On'}</Text>
+            </TouchableOpacity>
+          </View>
+        );
+      })}
+
+      <View style={styles.inputRow}>
+        <TextInput
+          style={[styles.input, { flex: 1, marginBottom: 0 }]}
+          value={lineItemDraft}
+          onChangeText={setLineItemDraft}
+          placeholder="Add line item (e.g. DPF regen)"
+          placeholderTextColor="#6B7280"
+        />
+        <TouchableOpacity style={styles.sendBtn} onPress={handleAddLineItem}>
+          <Text style={styles.sendBtnText}>Add</Text>
+        </TouchableOpacity>
+      </View>
+    </View>
+  );
+
+  const timeLogCard = (
+    <View style={styles.card}>
+      <TouchableOpacity
+        style={styles.logToggle}
+        onPress={() => setTimeLogOpen((open) => !open)}
+        accessibilityRole="button"
+        accessibilityLabel="Toggle recent time log"
+      >
+        <Text style={styles.logToggleText}>
+          {timeLogOpen ? 'Hide recent time log' : 'Show recent time log'}
+        </Text>
+      </TouchableOpacity>
+      {timeLogOpen ? (
+        <View style={styles.timeLog}>
+          {recentEntries.length === 0 ? (
+            <Text style={styles.jobChipMeta}>No time entries yet.</Text>
+          ) : (
+            recentEntries.map((entry) => (
+              <View key={entry.id} style={styles.timeLogRow}>
+                <Text style={styles.timeLogTitle}>
+                  {entry.jobLabel}
+                  {entry.lineItemLabel ? ` • ${entry.lineItemLabel}` : ''}
+                </Text>
+                <Text style={styles.jobChipMeta}>
+                  {entry.endedAt
+                    ? formatDuration(entry.durationSeconds ?? 0)
+                    : `${formatDuration(
+                        Math.max(
+                          0,
+                          Math.floor((nowMs - Date.parse(entry.startedAt)) / 1000),
+                        ),
+                      )} running`}
+                </Text>
+                <View style={styles.tagBadgeRow}>
+                  <Text style={styles.tagBadge}>{laborStatusLabel(entry.laborStatus)}</Text>
+                  {systemTagLabel(entry.systemTag) ? (
+                    <Text style={styles.tagBadge}>{systemTagLabel(entry.systemTag)}</Text>
+                  ) : null}
+                  <Text style={styles.tagBadge}>{timeTypeLabel(entry.timeType)}</Text>
+                </View>
+              </View>
+            ))
+          )}
+        </View>
+      ) : null}
+    </View>
+  );
+
+  const banner = (
+    <ActiveTimerBanner
+      activeEntry={activeEntry}
+      onJobOff={() => void handleJobOff()}
+      onUpdateTags={(next) => void handleUpdateTags(next)}
+    />
+  );
+
+  if (isTablet) {
+    return (
+      <SafeAreaView style={styles.container} edges={['bottom']}>
+        {banner}
+        <View style={styles.splitRow}>
+          <ScrollView
+            style={[styles.leftPane, { width: leftPaneWidth, maxWidth: 420 }]}
+            contentContainerStyle={styles.paneScroll}
+          >
+            {summaryCard}
+          </ScrollView>
+          <ScrollView
+            style={styles.rightPane}
+            contentContainerStyle={styles.paneScroll}
+            keyboardShouldPersistTaps="handled"
+          >
+            {lineItemsCard}
+            {timeLogCard}
+          </ScrollView>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  return (
+    <SafeAreaView style={styles.container} edges={['bottom']}>
+      {banner}
+      <ScrollView
+        contentContainerStyle={styles.scroll}
+        keyboardShouldPersistTaps="handled"
+      >
+        {summaryCard}
+        {lineItemsCard}
+        {timeLogCard}
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: '#0B0F14' },
+  loading: { flex: 1, padding: 20, justifyContent: 'center', gap: 8 },
+  scroll: { padding: 20, gap: 16, paddingBottom: 32 },
+  splitRow: { flex: 1, flexDirection: 'row' },
+  leftPane: {
+    borderRightWidth: 1,
+    borderRightColor: '#1F2937',
+    backgroundColor: '#0B0F14',
+  },
+  rightPane: { flex: 1, backgroundColor: '#0B0F14' },
+  paneScroll: { padding: 16, gap: 16, paddingBottom: 32 },
+  brand: { color: '#D4AF37', fontSize: 11, fontWeight: '700', letterSpacing: 1.5 },
+  title: { color: '#F9FAFB', fontSize: 24, fontWeight: '800' },
+  subtitle: { color: '#9CA3AF', fontSize: 14, lineHeight: 20 },
+  sectionTitle: { color: '#D1D5DB', fontSize: 13, fontWeight: '700', letterSpacing: 0.4 },
+  card: {
+    backgroundColor: '#131922',
+    borderRadius: 14,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: '#1F2937',
+    gap: 10,
+  },
+  input: {
+    backgroundColor: '#0B0F14',
+    color: '#F9FAFB',
+    borderRadius: 10,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: '#374151',
+    marginBottom: 14,
+    fontSize: 15,
+  },
+  jobListHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  jobChipMeta: { color: '#9CA3AF', fontSize: 12 },
+  lineChip: {
+    backgroundColor: '#0B0F14',
+    borderRadius: 12,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: '#1F2937',
+    gap: 8,
+  },
+  lineChipSelected: {
+    borderColor: '#34D399',
+    backgroundColor: '#1A241E',
+  },
+  lineChipTitle: { color: '#F9FAFB', fontSize: 15, fontWeight: '700' },
+  lineChipTitleSelected: { color: '#6EE7B7' },
+  totalText: { color: '#6EE7B7', fontSize: 16, fontWeight: '800' },
+  totalRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 8,
+  },
+  jobOnBtn: {
+    backgroundColor: '#34D399',
+    borderRadius: 12,
+    paddingVertical: 12,
+    alignItems: 'center',
+  },
+  jobOnBtnActive: {
+    backgroundColor: '#D4AF37',
+  },
+  jobOnBtnText: { color: '#0B0F14', fontSize: 16, fontWeight: '800' },
+  logToggle: { paddingVertical: 4 },
+  logToggleText: { color: '#D4AF37', fontSize: 13, fontWeight: '700' },
+  timeLog: { gap: 8 },
+  timeLogRow: {
+    backgroundColor: '#0B0F14',
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#1F2937',
+    padding: 10,
+    gap: 4,
+  },
+  timeLogTitle: { color: '#F3F4F6', fontSize: 13, fontWeight: '700' },
+  tagBadgeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  tagBadge: {
+    color: '#9CA3AF',
+    fontSize: 11,
+    fontWeight: '700',
+    backgroundColor: '#131922',
+    borderRadius: 999,
+    overflow: 'hidden',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  backLink: { color: '#D4AF37', fontSize: 13, fontWeight: '600' },
+  inputRow: { flexDirection: 'row', gap: 10, alignItems: 'center' },
+  sendBtn: {
+    backgroundColor: '#D4AF37',
+    paddingHorizontal: 18,
+    paddingVertical: 13,
+    borderRadius: 10,
+  },
+  sendBtnText: { color: '#0B0F14', fontWeight: '800' },
+});

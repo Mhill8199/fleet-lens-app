@@ -101,6 +101,8 @@ export type JobOnInput = {
   lineItemId?: string;
   lineItemLabel?: string;
   systemTag?: SystemTag;
+  laborStatus?: LaborStatus;
+  timeType?: TimeType;
 };
 
 export type ActiveEntryTagPatch = {
@@ -251,8 +253,10 @@ export async function jobOn(input: JobOnInput): Promise<TimeTrackerState> {
     lineItemId: input.lineItemId?.trim() || undefined,
     lineItemLabel: input.lineItemLabel?.trim() || undefined,
     startedAt: now,
-    laborStatus: DEFAULT_LABOR_STATUS,
-    timeType: DEFAULT_TIME_TYPE,
+    laborStatus: isLaborStatus(input.laborStatus)
+      ? input.laborStatus
+      : DEFAULT_LABOR_STATUS,
+    timeType: isTimeType(input.timeType) ? input.timeType : DEFAULT_TIME_TYPE,
     systemTag: isSystemTag(input.systemTag) ? input.systemTag : undefined,
   };
 
