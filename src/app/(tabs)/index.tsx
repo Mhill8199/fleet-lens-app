@@ -8,7 +8,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ActiveTimerBanner } from '@/components/ActiveTimerBanner';
 import { useResponsive } from '@/hooks/useResponsive';
@@ -81,6 +81,7 @@ function jobLabelFor(job: DiagnosticJob): string {
 
 export default function FleetLensHome() {
   const { width, isTablet } = useResponsive();
+  const insets = useSafeAreaInsets();
   const [hydrated, setHydrated] = useState(false);
   const [mode, setMode] = useState<'setup' | 'triage'>('setup');
   const [jobs, setJobs] = useState<DiagnosticJob[]>([]);
@@ -694,20 +695,38 @@ export default function FleetLensHome() {
     />
   );
 
+  const jobsTopChrome = (
+    <>
+      <View style={[styles.jobsHeaderRow, { paddingTop: Math.max(insets.top, 8) }]}>
+        <View style={styles.jobsHeaderSpacer} />
+        <TouchableOpacity
+          onPress={() => setSettingsOpen(true)}
+          accessibilityRole="button"
+          accessibilityLabel="Open HUD settings"
+          style={styles.gearBtn}
+          hitSlop={8}
+        >
+          <Text style={styles.gearIcon}>⚙</Text>
+        </TouchableOpacity>
+      </View>
+      <ActiveTimerBanner
+        activeEntry={activeEntry}
+        onJobOff={() => void handleJobOff()}
+        onUpdateTags={(next) => void handleUpdateTags(next)}
+      />
+    </>
+  );
+
   if (isTablet) {
     return (
-      <SafeAreaView style={styles.container}>
+      <SafeAreaView style={styles.container} edges={['bottom', 'left', 'right']}>
+        {jobsTopChrome}
         <View style={styles.splitRow}>
           <ScrollView
             style={[styles.leftPane, { width: leftPaneWidth, maxWidth: 420 }]}
             contentContainerStyle={styles.paneScroll}
             keyboardShouldPersistTaps="handled"
           >
-            <ActiveTimerBanner
-              activeEntry={activeEntry}
-              onJobOff={() => void handleJobOff()}
-              onUpdateTags={(next) => void handleUpdateTags(next)}
-            />
             <Text style={styles.brand}>SOLIS NOIR • FLEET LENS</Text>
             <Text style={styles.title}>Diagnostic Jobs</Text>
             <Text style={styles.subtitle}>
@@ -746,14 +765,6 @@ export default function FleetLensHome() {
                   {vehicleLabelFor(activeJob)}
                 </Text>
               </View>
-              <TouchableOpacity
-                onPress={() => setSettingsOpen(true)}
-                accessibilityRole="button"
-                accessibilityLabel="Open HUD settings"
-                style={styles.gearBtn}
-              >
-                <Text style={styles.gearIcon}>⚙</Text>
-              </TouchableOpacity>
             </View>
             {hudCard}
             {activeJob && showsDriveTimer(hudSettings.workspaceMode) ? (
@@ -803,12 +814,8 @@ export default function FleetLensHome() {
 
   if (mode === 'setup') {
     return (
-      <SafeAreaView style={styles.container}>
-        <ActiveTimerBanner
-          activeEntry={activeEntry}
-          onJobOff={() => void handleJobOff()}
-          onUpdateTags={(next) => void handleUpdateTags(next)}
-        />
+      <SafeAreaView style={styles.container} edges={['bottom', 'left', 'right']}>
+        {jobsTopChrome}
         <ScrollView contentContainerStyle={styles.scroll}>
           <Text style={styles.brand}>SOLIS NOIR • FLEET LENS</Text>
           <Text style={styles.title}>Diagnostic Jobs</Text>
@@ -829,17 +836,14 @@ export default function FleetLensHome() {
           </TouchableOpacity>
         </ScrollView>
         {scannerModal}
+        {settingsModal}
       </SafeAreaView>
     );
   }
 
   return (
-    <SafeAreaView style={styles.container}>
-      <ActiveTimerBanner
-        activeEntry={activeEntry}
-        onJobOff={() => void handleJobOff()}
-        onUpdateTags={(next) => void handleUpdateTags(next)}
-      />
+    <SafeAreaView style={styles.container} edges={['bottom', 'left', 'right']}>
+      {jobsTopChrome}
       <ScrollView contentContainerStyle={styles.scroll}>
         <View style={styles.triageHeader}>
           <View style={styles.triageHeaderCopy}>
@@ -851,14 +855,6 @@ export default function FleetLensHome() {
             </Text>
           </View>
           <View style={styles.triageActions}>
-            <TouchableOpacity
-              onPress={() => setSettingsOpen(true)}
-              accessibilityRole="button"
-              accessibilityLabel="Open HUD settings"
-              style={styles.gearBtn}
-            >
-              <Text style={styles.gearIcon}>⚙</Text>
-            </TouchableOpacity>
             <TouchableOpacity onPress={() => setMode('setup')}>
               <Text style={styles.backLink}>← Edit Job</Text>
             </TouchableOpacity>
@@ -906,6 +902,15 @@ export default function FleetLensHome() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#0B0F14' },
+  jobsHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingBottom: 4,
+    minHeight: 52,
+  },
+  jobsHeaderSpacer: { flex: 1 },
   loading: { flex: 1, padding: 20, justifyContent: 'center', gap: 8 },
   scroll: { padding: 20, gap: 16 },
   splitRow: { flex: 1, flexDirection: 'row' },
@@ -1052,17 +1057,16 @@ const styles = StyleSheet.create({
   triageActions: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   triageVehicle: { color: '#F9FAFB', fontSize: 20, fontWeight: '700' },
   gearBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 52,
+    height: 52,
+    borderRadius: 26,
     borderWidth: 1,
     borderColor: '#374151',
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: '#131922',
-    marginLeft: 8,
   },
-  gearIcon: { color: '#D4AF37', fontSize: 18, lineHeight: 20 },
+  gearIcon: { color: '#D4AF37', fontSize: 22, lineHeight: 24 },
   backLink: { color: '#D4AF37', fontSize: 13, fontWeight: '600' },
   logBox: { gap: 10 },
   msgBubble: { padding: 12, borderRadius: 10, borderWidth: 1 },
