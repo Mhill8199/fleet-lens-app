@@ -35,6 +35,7 @@ import {
 } from '@/services/localJobs';
 import { loadDriveMiles, type DriveMilesRecord } from '@/services/driveTime';
 import {
+  displayNameBadgePrefix,
   showsDriveTimer,
   showsQuotesAndBilling,
   usesIndependentPartsLabels,
@@ -63,7 +64,6 @@ import type { ParsedScanResult } from '@/utils/scanParser';
 import {
   DEFAULT_TECH_IDENTITY,
   loadTechIdentity,
-  saveTechDisplayName,
   type TechIdentity,
 } from '@/services/techIdentity';
 import {
@@ -98,7 +98,6 @@ export default function WorkOrderScreen() {
   const [timeLogOpen, setTimeLogOpen] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [techIdentity, setTechIdentity] = useState<TechIdentity>(DEFAULT_TECH_IDENTITY);
-  const [displayNameDraft, setDisplayNameDraft] = useState(DEFAULT_TECH_IDENTITY.authorName);
   const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
   const [commentOpenId, setCommentOpenId] = useState<string | null>(null);
   const [scanSource, setScanSource] = useState<ScanSource>(DEFAULT_SCAN_SOURCE);
@@ -135,7 +134,6 @@ export default function WorkOrderScreen() {
     setTimeEntries(tracker.entries);
     setActiveEntry(tracker.activeEntry);
     setTechIdentity(identity);
-    setDisplayNameDraft(identity.authorName);
     setHydrated(true);
   }, []);
 
@@ -245,12 +243,6 @@ export default function WorkOrderScreen() {
     updateActiveJob({ lineItems: [...activeJob.lineItems, next] });
     setLineItemDraft('');
     setPendingLineItem(next);
-  };
-
-  const handleSaveDisplayName = async () => {
-    const identity = await saveTechDisplayName(displayNameDraft);
-    setTechIdentity(identity);
-    setDisplayNameDraft(identity.authorName);
   };
 
   const handlePostComment = (item: WorkOrderLineItem) => {
@@ -428,6 +420,9 @@ export default function WorkOrderScreen() {
         {(activeJob.engineModel || 'ENGINE').toUpperCase()} • ESN {activeJob.esnVin || '—'}
       </Text>
       <Text style={styles.title}>{jobLabelFor(activeJob)}</Text>
+      <Text style={styles.techBadge}>
+        {displayNameBadgePrefix(hudSettings.workspaceMode)}: {techIdentity.authorName}
+      </Text>
       <Text style={styles.subtitle}>
         Clock onto the whole vehicle or a line item. Job On clocks off the previous timer.
       </Text>
@@ -453,19 +448,6 @@ export default function WorkOrderScreen() {
           </Text>
         </View>
       ))}
-        <Text style={styles.label}>Technician display name</Text>
-      <View style={styles.inputRow}>
-        <TextInput
-          style={[styles.input, { flex: 1, marginBottom: 0 }]}
-          value={displayNameDraft}
-          onChangeText={setDisplayNameDraft}
-          placeholder="Technician"
-          placeholderTextColor="#6B7280"
-        />
-        <TouchableOpacity style={styles.sendBtn} onPress={() => void handleSaveDisplayName()}>
-          <Text style={styles.sendBtnText}>Save</Text>
-        </TouchableOpacity>
-      </View>
       {showsDriveTimer(hudSettings.workspaceMode) ? (
         <DriveTimeCard
           jobId={activeJob.id}
@@ -810,6 +792,7 @@ export default function WorkOrderScreen() {
           requests={partsRequests}
           settings={hudSettings}
           driveMiles={driveMiles}
+          techName={techIdentity.authorName}
           onClose={() => setSummaryOpen(false)}
           onToolCheckCaptured={(toolCheckPhotoUri, toolCheckCapturedAt) =>
             updateActiveJob({ toolCheckPhotoUri, toolCheckCapturedAt })
@@ -841,6 +824,7 @@ export default function WorkOrderScreen() {
         requests={partsRequests}
         settings={hudSettings}
         driveMiles={driveMiles}
+        techName={techIdentity.authorName}
         onClose={() => setSummaryOpen(false)}
         onToolCheckCaptured={(toolCheckPhotoUri, toolCheckCapturedAt) =>
           updateActiveJob({ toolCheckPhotoUri, toolCheckCapturedAt })
@@ -864,6 +848,7 @@ const styles = StyleSheet.create({
   paneScroll: { padding: 16, gap: 16, paddingBottom: 32 },
   brand: { color: '#D4AF37', fontSize: 11, fontWeight: '700', letterSpacing: 1.5 },
   title: { color: '#F9FAFB', fontSize: 24, fontWeight: '800' },
+  techBadge: { color: '#9CA3AF', fontSize: 12, fontWeight: '700', letterSpacing: 0.3 },
   subtitle: { color: '#9CA3AF', fontSize: 14, lineHeight: 20 },
   sectionTitle: { color: '#D1D5DB', fontSize: 13, fontWeight: '700', letterSpacing: 0.4 },
   card: {
@@ -953,7 +938,6 @@ const styles = StyleSheet.create({
     borderRadius: 10,
   },
   sendBtnText: { color: '#0B0F14', fontWeight: '800' },
-  label: { color: '#D1D5DB', fontSize: 12, fontWeight: '600' },
   lineHeaderRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',

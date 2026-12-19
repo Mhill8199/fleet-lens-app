@@ -36,6 +36,7 @@ export type JobSummaryModalProps = {
   requests: PartsRequest[];
   settings: HudSettings;
   driveMiles: DriveMilesRecord | null;
+  techName?: string;
   onClose: () => void;
   onToolCheckCaptured?: (photoUri: string, capturedAt: string) => void;
 };
@@ -54,6 +55,7 @@ export function buildJobSummaryText(input: {
   requests: PartsRequest[];
   settings: HudSettings;
   driveMiles: DriveMilesRecord | null;
+  techName?: string;
   nowMs?: number;
 }): string {
   const nowMs = input.nowMs ?? Date.now();
@@ -87,15 +89,22 @@ export function buildJobSummaryText(input: {
       .map((request) => `${request.quantity} × ${request.description}`),
   ];
 
+  const signerLabel =
+    input.settings.workspaceMode === 'gearhead' ? 'Builder' : 'Technician';
   const lines = [
     `Fleet Lens Job Summary`,
     vehicleLabelFor(input.job),
     `VIN/ESN: ${input.job.esnVin || '—'}`,
+  ];
+  if (input.techName?.trim()) {
+    lines.push(`${signerLabel}: ${input.techName.trim()}`);
+  }
+  lines.push(
     '',
     `Labor`,
     `Diagnostics: ${formatDuration(diagnostics)}`,
     `Repair: ${formatDuration(repair)}`,
-  ];
+  );
 
   if (includeBilling) {
     lines.push(
@@ -145,13 +154,21 @@ export function JobSummaryModal({
   requests,
   settings,
   driveMiles,
+  techName,
   onClose,
   onToolCheckCaptured,
 }: JobSummaryModalProps) {
   const summary = useMemo(() => {
     if (!job) return '';
-    return buildJobSummaryText({ job, entries, requests, settings, driveMiles });
-  }, [job, entries, requests, settings, driveMiles]);
+    return buildJobSummaryText({
+      job,
+      entries,
+      requests,
+      settings,
+      driveMiles,
+      techName,
+    });
+  }, [job, entries, requests, settings, driveMiles, techName]);
 
   const handleShare = async () => {
     if (!summary) return;

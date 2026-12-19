@@ -11,9 +11,11 @@ function createAuthorId(): string {
   return `tech-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
+export const DEFAULT_DISPLAY_NAME = 'Mateo';
+
 export const DEFAULT_TECH_IDENTITY: TechIdentity = {
   authorId: 'tech-local',
-  authorName: 'Technician',
+  authorName: DEFAULT_DISPLAY_NAME,
 };
 
 function normalizeIdentity(raw: unknown): TechIdentity {
@@ -37,7 +39,10 @@ function normalizeIdentity(raw: unknown): TechIdentity {
 export async function loadTechIdentity(): Promise<TechIdentity> {
   const raw = await AsyncStorage.getItem(TECH_IDENTITY_KEY);
   if (!raw) {
-    const created = { authorId: createAuthorId(), authorName: 'Technician' };
+    const created = {
+      authorId: createAuthorId(),
+      authorName: DEFAULT_DISPLAY_NAME,
+    };
     await AsyncStorage.setItem(TECH_IDENTITY_KEY, JSON.stringify(created));
     return created;
   }
@@ -47,7 +52,10 @@ export async function loadTechIdentity(): Promise<TechIdentity> {
     await AsyncStorage.setItem(TECH_IDENTITY_KEY, JSON.stringify(identity));
     return identity;
   } catch {
-    const created = { authorId: createAuthorId(), authorName: 'Technician' };
+    const created = {
+      authorId: createAuthorId(),
+      authorName: DEFAULT_DISPLAY_NAME,
+    };
     await AsyncStorage.setItem(TECH_IDENTITY_KEY, JSON.stringify(created));
     return created;
   }
@@ -57,7 +65,7 @@ export async function saveTechDisplayName(authorName: string): Promise<TechIdent
   const current = await loadTechIdentity();
   const next: TechIdentity = {
     ...current,
-    authorName: authorName.trim() || current.authorName,
+    authorName: authorName.trim() || DEFAULT_DISPLAY_NAME,
   };
   await AsyncStorage.setItem(TECH_IDENTITY_KEY, JSON.stringify(next));
   return next;

@@ -6,17 +6,20 @@ import {
   StyleSheet,
   Switch,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 
+import { WorkspaceModePicker } from '@/components/WorkspaceModePicker';
 import {
   DEFAULT_SCAN_SOURCE,
   SCAN_SOURCE_OPTIONS,
   type ScanSource,
 } from '@/services/scanPreferences';
+import { DEFAULT_DISPLAY_NAME } from '@/services/techIdentity';
 import {
-  asksBulkFluidsQuestion,
   DEFAULT_WORKSPACE_MODE,
+  displayNameFieldLabel,
   normalizeWorkspaceMode,
   type WorkspaceMode,
 } from '@/services/workspaceMode';
@@ -55,6 +58,8 @@ export type HudSettingsModalProps = {
   onChange?: (settings: HudSettings) => void;
   scanSource?: ScanSource;
   onScanSourceChange?: (source: ScanSource) => void;
+  displayName?: string;
+  onDisplayNameChange?: (name: string) => void;
 };
 
 const DISPLAY_MODES: { value: HudDisplayMode; label: string; hint: string }[] = [
@@ -83,33 +88,6 @@ const AUTO_DIM_OPTIONS: { value: HudAutoDimTimer; label: string }[] = [
   { value: '2m', label: '2m' },
 ];
 
-const WORKSPACE_MODE_CARDS: {
-  value: WorkspaceMode;
-  title: string;
-  hint: string;
-}[] = [
-  {
-    value: 'fleet',
-    title: 'Fleet / Municipal',
-    hint: 'Syncs with desktop portal, PM compliance',
-  },
-  {
-    value: 'mobile',
-    title: 'Independent Mobile',
-    hint: 'Drive timer, quotes, fluids, rig compliance, CPA export',
-  },
-  {
-    value: 'auto_shop',
-    title: 'Independent Auto Shop',
-    hint: 'Quotes, MPI/photos, Rate Card, CPA export',
-  },
-  {
-    value: 'gearhead',
-    title: 'Gearhead / DIY Build',
-    hint: 'Voice build log, photos, part numbers & spend',
-  },
-];
-
 function mergeSettings(partial?: Partial<HudSettings>): HudSettings {
   const merged = { ...DEFAULT_HUD_SETTINGS, ...partial };
   return {
@@ -129,6 +107,8 @@ export function HudSettingsModal({
   onChange,
   scanSource,
   onScanSourceChange,
+  displayName,
+  onDisplayNameChange,
 }: HudSettingsModalProps) {
   return (
     <Modal
@@ -144,6 +124,8 @@ export function HudSettingsModal({
           onChange={onChange}
           scanSource={scanSource}
           onScanSourceChange={onScanSourceChange}
+          displayName={displayName}
+          onDisplayNameChange={onDisplayNameChange}
         />
       ) : null}
     </Modal>
@@ -156,12 +138,17 @@ function HudSettingsSheet({
   onChange,
   scanSource,
   onScanSourceChange,
+  displayName,
+  onDisplayNameChange,
 }: Omit<HudSettingsModalProps, 'visible'>) {
   const [settings, setSettings] = useState<HudSettings>(() =>
     mergeSettings(initialSettings),
   );
   const [selectedScanSource, setSelectedScanSource] = useState<ScanSource>(
     scanSource ?? DEFAULT_SCAN_SOURCE,
+  );
+  const [nameDraft, setNameDraft] = useState(
+    displayName?.trim() || DEFAULT_DISPLAY_NAME,
   );
 
   const preview = useMemo(() => {
@@ -189,9 +176,20 @@ function HudSettingsSheet({
     onScanSourceChange?.(source);
   };
 
+  const commitDisplayName = () => {
+    const next = nameDraft.trim() || DEFAULT_DISPLAY_NAME;
+    setNameDraft(next);
+    onDisplayNameChange?.(next);
+  };
+
+  const handleClose = () => {
+    commitDisplayName();
+    onClose();
+  };
+
   return (
     <View style={styles.backdrop}>
-      <Pressable style={styles.backdropHit} onPress={onClose} />
+      <Pressable style={styles.backdropHit} onPress={handleClose} />
       <View style={styles.sheet}>
           <View style={styles.handle} />
 
@@ -201,7 +199,7 @@ function HudSettingsSheet({
               <Text style={styles.title}>AR Glasses Output</Text>
             </View>
             <Pressable
-              onPress={onClose}
+              onPress={handleClose}
               hitSlop={12}
               accessibilityRole="button"
               accessibilityLabel="Close HUD settings"
@@ -222,73 +220,33 @@ function HudSettingsSheet({
 
             <View style={styles.card}>
               <Text style={styles.sectionLabel}>Workspace Mode</Text>
-              <View style={styles.modeGrid}>
-                {WORKSPACE_MODE_CARDS.map((option) => {
-                  const selected = settings.workspaceMode === option.value;
-                  return (
-                    <Pressable
-                      key={option.value}
-                      onPress={() => updateSettings({ workspaceMode: option.value })}
-                      style={[styles.modeCard, selected && styles.modeCardSelected]}
-                      accessibilityRole="radio"
-                      accessibilityState={{ selected }}
-                      accessibilityLabel={option.title}
-                    >
-                      <Text
-                        style={[
-                          styles.modeCardTitle,
-                          selected && styles.modeCardTitleSelected,
-                        ]}
-                      >
-                        {option.title}
-                      </Text>
-                      <Text style={styles.modeCardHint}>{option.hint}</Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-              <Text style={styles.sectionHint}>
-                Pick the profile that matches how you work. Large cards stay easy
-                to tap with gloves on.
+              <WorkspaceModePicker
+                value={settings.workspaceMode}
+                carriesBulkFluids={settings.carriesBulkFluids}
+                onChange={(workspaceMode) => updateSettings({ workspaceMode })}
+                onBulkFluidsChange={(carriesBulkFluids) =>
+                  updateSettings({ carriesBulkFluids })
+                }
+              />
+            </View>
+
+            <View style={styles.card}>
+              <Text style={styles.sectionLabel}>
+                {displayNameFieldLabel(settings.workspaceMode)}
               </Text>
-              {asksBulkFluidsQuestion(settings.workspaceMode) ? (
-                <View style={styles.bulkFluidsBlock}>
-                  <Text style={styles.bulkFluidsQuestion}>
-                    Do you carry bulk oils & coolants on your truck?
-                  </Text>
-                  <View style={styles.segmentRow}>
-                    {(
-                      [
-                        { value: true, label: 'Yes' },
-                        { value: false, label: 'No' },
-                      ] as const
-                    ).map((option) => {
-                      const selected = settings.carriesBulkFluids === option.value;
-                      return (
-                        <Pressable
-                          key={option.label}
-                          onPress={() =>
-                            updateSettings({ carriesBulkFluids: option.value })
-                          }
-                          style={[
-                            styles.segment,
-                            selected && styles.segmentSelected,
-                          ]}
-                        >
-                          <Text
-                            style={[
-                              styles.segmentLabel,
-                              selected && styles.segmentLabelSelected,
-                            ]}
-                          >
-                            {option.label}
-                          </Text>
-                        </Pressable>
-                      );
-                    })}
-                  </View>
-                </View>
-              ) : null}
+              <TextInput
+                style={styles.nameInput}
+                value={nameDraft}
+                onChangeText={setNameDraft}
+                onBlur={commitDisplayName}
+                placeholder="e.g. Mateo"
+                placeholderTextColor="#6B7280"
+                autoCapitalize="words"
+                autoCorrect={false}
+              />
+              <Text style={styles.sectionHint}>
+                Used on job logs, comments, quotes, and sign-offs.
+              </Text>
             </View>
 
             <View style={styles.card}>
@@ -662,49 +620,15 @@ const styles = StyleSheet.create({
     borderColor: '#D4AF37',
     backgroundColor: '#D4AF37',
   },
-  modeGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 10,
-  },
-  modeCard: {
-    width: '48%',
-    flexGrow: 1,
-    minHeight: 108,
+  nameInput: {
     backgroundColor: '#0B0F14',
-    borderRadius: 14,
+    color: '#F9FAFB',
+    borderRadius: 10,
+    padding: 14,
     borderWidth: 1,
     borderColor: '#374151',
-    padding: 14,
-    gap: 8,
-    justifyContent: 'center',
-  },
-  modeCardSelected: {
-    borderColor: '#D4AF37',
-    backgroundColor: '#16140C',
-  },
-  modeCardTitle: {
-    color: '#F3F4F6',
-    fontSize: 15,
-    fontWeight: '800',
-  },
-  modeCardTitleSelected: {
-    color: '#D4AF37',
-  },
-  modeCardHint: {
-    color: '#9CA3AF',
-    fontSize: 12,
-    lineHeight: 16,
-  },
-  bulkFluidsBlock: {
-    gap: 10,
-    marginTop: 4,
-  },
-  bulkFluidsQuestion: {
-    color: '#F3F4F6',
-    fontSize: 15,
-    fontWeight: '700',
-    lineHeight: 20,
+    minHeight: 52,
+    fontSize: 18,
   },
   segmentRow: {
     flexDirection: 'row',

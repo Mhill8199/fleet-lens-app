@@ -32,3 +32,11 @@ export function usesIndependentPartsLabels(mode: WorkspaceMode): boolean {
 export function asksBulkFluidsQuestion(mode: WorkspaceMode): boolean {
   return mode === 'mobile';
 }
+
+export function displayNameFieldLabel(mode: WorkspaceMode): string {
+  return mode === 'gearhead' ? 'Builder / Your name' : 'Technician display name';
+}
+
+export function displayNameBadgePrefix(mode: WorkspaceMode): string {
+  return mode === 'gearhead' ? 'Builder' : 'Tech';
+}

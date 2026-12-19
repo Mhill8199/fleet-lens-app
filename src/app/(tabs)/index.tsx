@@ -23,6 +23,7 @@ import {
   HudSettingsModal,
   type HudSettings,
 } from '@/components/HudSettingsModal';
+import { OnboardingFlow } from '@/components/OnboardingFlow';
 import { lookupFault } from '@/data/demoFaults';
 import { advanceDiagnosis, completeDiagnosis } from '@/services/diagnosis';
 import {
@@ -48,9 +49,11 @@ import {
   type PartsRequest,
   type RequisitionPacket,
 } from '@/services/partsRequisition';
+import { isOnboardingComplete, markOnboardingComplete } from '@/services/onboarding';
 import {
   DEFAULT_TECH_IDENTITY,
   loadTechIdentity,
+  saveTechDisplayName,
   type TechIdentity,
 } from '@/services/techIdentity';
 import { loadDriveMiles, type DriveMilesRecord } from '@/services/driveTime';
@@ -97,6 +100,7 @@ export default function FleetLensHome() {
   const [summaryOpen, setSummaryOpen] = useState(false);
   const [driveMiles, setDriveMiles] = useState<DriveMilesRecord | null>(null);
   const [listedRequests, setListedRequests] = useState<PartsRequest[]>([]);
+  const [needsOnboarding, setNeedsOnboarding] = useState(false);
 
   const activeJob = useMemo(
     () => jobs.find((job) => job.id === activeJobId) ?? jobs[0],
@@ -108,7 +112,7 @@ export default function FleetLensHome() {
     : undefined;
 
   const hydrate = useCallback(async () => {
-    const [store, settings, tracker, preferredScanSource, identity, requests] =
+    const [store, settings, tracker, preferredScanSource, identity, requests, onboardingDone] =
       await Promise.all([
         loadJobStore(),
         loadHudSettings(),
@@ -116,7 +120,9 @@ export default function FleetLensHome() {
         loadScanSource(),
         loadTechIdentity(),
         listPartsRequests(),
+        isOnboardingComplete(),
       ]);
+    setNeedsOnboarding(!onboardingDone);
     setListedRequests(requests);
     const miles = await loadDriveMiles(store.activeJobId);
     setDriveMiles(miles);
@@ -287,6 +293,23 @@ export default function FleetLensHome() {
     void saveHudSettings(settings);
   };
 
+  const handleDisplayNameChange = async (name: string) => {
+    const identity = await saveTechDisplayName(name);
+    setTechIdentity(identity);
+  };
+
+  const handleOnboardingComplete = async (result: {
+    settings: HudSettings;
+    displayName: string;
+  }) => {
+    await saveHudSettings(result.settings);
+    const identity = await saveTechDisplayName(result.displayName);
+    await markOnboardingComplete();
+    setHudSettings(result.settings);
+    setTechIdentity(identity);
+    setNeedsOnboarding(false);
+  };
+
   const handleScanSourceChange = (source: ScanSource) => {
     setScanSource(source);
     void saveScanSource(source);
@@ -360,6 +383,16 @@ export default function FleetLensHome() {
           <Text style={styles.subtitle}>Loading saved diagnostic jobs…</Text>
         </View>
       </SafeAreaView>
+    );
+  }
+
+  if (needsOnboarding) {
+    return (
+      <OnboardingFlow
+        onComplete={(result) => {
+          void handleOnboardingComplete(result);
+        }}
+      />
     );
   }
 
@@ -527,7 +560,9 @@ export default function FleetLensHome() {
             ]}
           >
             <Text style={styles.msgSpeaker}>
-              {item.speaker === 'tech' ? 'TECH' : 'FLEET LENS CO-PILOT'}
+              {item.speaker === 'tech'
+                ? techIdentity.authorName.toUpperCase()
+                : 'FLEET LENS CO-PILOT'}
             </Text>
             <Text style={styles.msgText}>{item.text}</Text>
           </View>
@@ -654,6 +689,8 @@ export default function FleetLensHome() {
       onChange={handleHudSettingsChange}
       scanSource={scanSource}
       onScanSourceChange={handleScanSourceChange}
+      displayName={techIdentity.authorName}
+      onDisplayNameChange={(name) => void handleDisplayNameChange(name)}
     />
   );
 
@@ -754,6 +791,7 @@ export default function FleetLensHome() {
           requests={listedRequests}
           settings={hudSettings}
           driveMiles={driveMiles}
+          techName={techIdentity.authorName}
           onClose={() => setSummaryOpen(false)}
           onToolCheckCaptured={(toolCheckPhotoUri, toolCheckCapturedAt) =>
             updateActiveJob({ toolCheckPhotoUri, toolCheckCapturedAt })
@@ -856,6 +894,7 @@ export default function FleetLensHome() {
         requests={listedRequests}
         settings={hudSettings}
         driveMiles={driveMiles}
+        techName={techIdentity.authorName}
         onClose={() => setSummaryOpen(false)}
         onToolCheckCaptured={(toolCheckPhotoUri, toolCheckCapturedAt) =>
           updateActiveJob({ toolCheckPhotoUri, toolCheckCapturedAt })
