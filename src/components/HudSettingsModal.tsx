@@ -9,6 +9,12 @@ import {
   View,
 } from 'react-native';
 
+import {
+  DEFAULT_SCAN_SOURCE,
+  SCAN_SOURCE_OPTIONS,
+  type ScanSource,
+} from '@/services/scanPreferences';
+
 export type HudDisplayMode = 'mono-green' | 'high-contrast-white';
 export type HudTextSize = 'standard' | 'large';
 export type HudAutoDimTimer = 'off' | '15s' | '30s' | '60s' | '2m';
@@ -32,6 +38,8 @@ export type HudSettingsModalProps = {
   onClose: () => void;
   initialSettings?: Partial<HudSettings>;
   onChange?: (settings: HudSettings) => void;
+  scanSource?: ScanSource;
+  onScanSourceChange?: (source: ScanSource) => void;
 };
 
 const DISPLAY_MODES: { value: HudDisplayMode; label: string; hint: string }[] = [
@@ -69,6 +77,8 @@ export function HudSettingsModal({
   onClose,
   initialSettings,
   onChange,
+  scanSource,
+  onScanSourceChange,
 }: HudSettingsModalProps) {
   return (
     <Modal
@@ -82,6 +92,8 @@ export function HudSettingsModal({
           initialSettings={initialSettings}
           onClose={onClose}
           onChange={onChange}
+          scanSource={scanSource}
+          onScanSourceChange={onScanSourceChange}
         />
       ) : null}
     </Modal>
@@ -92,9 +104,14 @@ function HudSettingsSheet({
   initialSettings,
   onClose,
   onChange,
+  scanSource,
+  onScanSourceChange,
 }: Omit<HudSettingsModalProps, 'visible'>) {
   const [settings, setSettings] = useState<HudSettings>(() =>
     mergeSettings(initialSettings),
+  );
+  const [selectedScanSource, setSelectedScanSource] = useState<ScanSource>(
+    scanSource ?? DEFAULT_SCAN_SOURCE,
   );
 
   const preview = useMemo(() => {
@@ -115,6 +132,11 @@ function HudSettingsSheet({
       onChange?.(next);
       return next;
     });
+  };
+
+  const updateScanSource = (source: ScanSource) => {
+    setSelectedScanSource(source);
+    onScanSourceChange?.(source);
   };
 
   return (
@@ -143,9 +165,48 @@ function HudSettingsSheet({
             showsVerticalScrollIndicator={false}
           >
             <Text style={styles.subtitle}>
-              Configure how diagnostic steps render on the technician HUD.
-              Preferences stay on this device until you wire persistence later.
+              Configure how diagnostic steps render on the technician HUD, and
+              choose which scan source Fleet Lens uses for VIN plates and work
+              orders.
             </Text>
+
+            <View style={styles.card}>
+              <Text style={styles.sectionLabel}>Scan Source</Text>
+              <View style={styles.timerRow}>
+                {SCAN_SOURCE_OPTIONS.map((option) => {
+                  const selected = selectedScanSource === option.id;
+                  return (
+                    <Pressable
+                      key={option.id}
+                      onPress={() => updateScanSource(option.id)}
+                      style={[
+                        styles.timerChip,
+                        selected && styles.timerChipSelected,
+                      ]}
+                      accessibilityRole="radio"
+                      accessibilityState={{ selected }}
+                      accessibilityLabel={option.label}
+                    >
+                      <Text
+                        style={[
+                          styles.timerChipLabel,
+                          selected && styles.timerChipLabelSelected,
+                        ]}
+                      >
+                        {option.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+              <Text style={styles.sectionHint}>
+                {
+                  SCAN_SOURCE_OPTIONS.find(
+                    (option) => option.id === selectedScanSource,
+                  )?.description
+                }
+              </Text>
+            </View>
 
             <View
               style={[

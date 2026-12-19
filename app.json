@@ -40,6 +40,14 @@
           "recordAudioAndroid": false,
           "barcodeScannerEnabled": true
         }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow Fleet Lens to import VIN plate and work order photos from your gallery.",
+          "cameraPermission": "Allow Fleet Lens to scan VIN plates and work orders.",
+          "microphonePermission": false
+        }
       ]
     ],
     "experiments": {

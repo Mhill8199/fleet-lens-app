@@ -28,6 +28,12 @@ import {
   type DiagnosticJob,
   type LogEntry,
 } from '@/services/localJobs';
+import {
+  DEFAULT_SCAN_SOURCE,
+  loadScanSource,
+  saveScanSource,
+  type ScanSource,
+} from '@/services/scanPreferences';
 import type { TimeTagSelection } from '@/components/TimeTagSheet';
 import {
   formatDuration,
@@ -58,6 +64,7 @@ export default function FleetLensHome() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [scannerOpen, setScannerOpen] = useState(false);
   const [hudSettings, setHudSettings] = useState<HudSettings>(DEFAULT_HUD_SETTINGS);
+  const [scanSource, setScanSource] = useState<ScanSource>(DEFAULT_SCAN_SOURCE);
   const [timeEntries, setTimeEntries] = useState<TimeEntry[]>([]);
   const [activeEntry, setActiveEntry] = useState<TimeEntry | null>(null);
   const [selectedLineItemId, setSelectedLineItemId] = useState<string | null>(null);
@@ -87,15 +94,17 @@ export default function FleetLensHome() {
     let cancelled = false;
 
     (async () => {
-      const [store, settings, tracker] = await Promise.all([
+      const [store, settings, tracker, preferredScanSource] = await Promise.all([
         loadJobStore(),
         loadHudSettings(),
         loadTimeTrackerState(),
+        loadScanSource(),
       ]);
       if (cancelled) return;
       setJobs(store.jobs);
       setActiveJobId(store.activeJobId);
       setHudSettings(settings);
+      setScanSource(preferredScanSource);
       setTimeEntries(tracker.entries);
       setActiveEntry(tracker.activeEntry);
       setHydrated(true);
@@ -210,6 +219,11 @@ export default function FleetLensHome() {
   const handleHudSettingsChange = (settings: HudSettings) => {
     setHudSettings(settings);
     void saveHudSettings(settings);
+  };
+
+  const handleScanSourceChange = (source: ScanSource) => {
+    setScanSource(source);
+    void saveScanSource(source);
   };
 
   const applyTrackerState = (entries: TimeEntry[], nextActive: TimeEntry | null) => {
@@ -573,6 +587,8 @@ export default function FleetLensHome() {
           visible={scannerOpen}
           onClose={() => setScannerOpen(false)}
           onApply={handleApplyScan}
+          scanSource={scanSource}
+          onScanSourceChange={handleScanSourceChange}
         />
       </SafeAreaView>
     );
@@ -654,6 +670,8 @@ export default function FleetLensHome() {
         onClose={() => setSettingsOpen(false)}
         initialSettings={hudSettings}
         onChange={handleHudSettingsChange}
+        scanSource={scanSource}
+        onScanSourceChange={handleScanSourceChange}
       />
     </SafeAreaView>
   );

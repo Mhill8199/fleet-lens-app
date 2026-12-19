@@ -1,5 +1,6 @@
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { Image } from 'expo-image';
+import * as ImagePicker from 'expo-image-picker';
 import React, { useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -14,6 +15,11 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
+  DEFAULT_SCAN_SOURCE,
+  SCAN_SOURCE_OPTIONS,
+  type ScanSource,
+} from '@/services/scanPreferences';
+import {
   parseScanText,
   SAMPLE_VIN_SCAN_TEXT,
   SAMPLE_WORK_ORDER_SCAN_TEXT,
@@ -25,14 +31,32 @@ export type CameraScannerModalProps = {
   visible: boolean;
   onClose: () => void;
   onApply: (result: ParsedScanResult) => void;
+  scanSource?: ScanSource;
+  onScanSourceChange?: (source: ScanSource) => void;
 };
 
 const EMPTY_RESULT: ParsedScanResult = { rawText: '' };
+
+function sampleTextFor(mode: ScanMode): string {
+  return mode === 'vin' ? SAMPLE_VIN_SCAN_TEXT : SAMPLE_WORK_ORDER_SCAN_TEXT;
+}
+
+function statusForSource(source: ScanSource): string {
+  if (source === 'smart_glasses') {
+    return 'Toolbox Mode is waiting for a glasses capture.';
+  }
+  if (source === 'photo_import') {
+    return 'Pick an existing photo of the VIN plate or work order.';
+  }
+  return 'Align the VIN plate or work order inside the reticle.';
+}
 
 export function CameraScannerModal({
   visible,
   onClose,
   onApply,
+  scanSource,
+  onScanSourceChange,
 }: CameraScannerModalProps) {
   return (
     <Modal
@@ -42,7 +66,12 @@ export function CameraScannerModal({
       onRequestClose={onClose}
     >
       {visible ? (
-        <CameraScannerSheet onClose={onClose} onApply={onApply} />
+        <CameraScannerSheet
+          onClose={onClose}
+          onApply={onApply}
+          scanSource={scanSource}
+          onScanSourceChange={onScanSourceChange}
+        />
       ) : null}
     </Modal>
   );
@@ -51,18 +80,27 @@ export function CameraScannerModal({
 function CameraScannerSheet({
   onClose,
   onApply,
+  scanSource,
+  onScanSourceChange,
 }: Omit<CameraScannerModalProps, 'visible'>) {
   const cameraRef = useRef<CameraView>(null);
   const [permission, requestPermission] = useCameraPermissions();
+  const [source, setSource] = useState<ScanSource>(
+    scanSource ?? DEFAULT_SCAN_SOURCE,
+  );
   const [mode, setMode] = useState<ScanMode>('vin');
   const [torchOn, setTorchOn] = useState(false);
   const [cameraReady, setCameraReady] = useState(false);
   const [capturing, setCapturing] = useState(false);
+  const [pickingPhoto, setPickingPhoto] = useState(false);
   const [photoUri, setPhotoUri] = useState<string | null>(null);
   const [availableText, setAvailableText] = useState('');
   const [parsed, setParsed] = useState<ParsedScanResult | null>(null);
-  const [statusMessage, setStatusMessage] = useState(
-    'Align the VIN plate or work order inside the reticle.',
+  const [audioConfirmation, setAudioConfirmation] = useState<string | null>(
+    null,
+  );
+  const [statusMessage, setStatusMessage] = useState(() =>
+    statusForSource(scanSource ?? DEFAULT_SCAN_SOURCE),
   );
 
   const review = parsed ?? EMPTY_RESULT;
@@ -74,6 +112,16 @@ function CameraScannerSheet({
     setStatusMessage('Review the extracted fields, then apply them to the job.');
   };
 
+  const handleSourceChange = (nextSource: ScanSource) => {
+    setSource(nextSource);
+    onScanSourceChange?.(nextSource);
+    setPhotoUri(null);
+    setCameraReady(false);
+    setTorchOn(false);
+    setAudioConfirmation(null);
+    setStatusMessage(statusForSource(nextSource));
+  };
+
   const handleModeChange = (nextMode: ScanMode) => {
     setMode(nextMode);
     if (availableText) {
@@ -82,11 +130,88 @@ function CameraScannerSheet({
   };
 
   const handleSimulateScan = () => {
-    const sample =
-      mode === 'vin' ? SAMPLE_VIN_SCAN_TEXT : SAMPLE_WORK_ORDER_SCAN_TEXT;
-    applyParsedText(sample, mode);
+    applyParsedText(sampleTextFor(mode), mode);
+    setAudioConfirmation(null);
     setStatusMessage(
       'Simulated Expo Go scan complete. Edit any field before applying.',
+    );
+  };
+
+  const handleSimulateGlassesCapture = () => {
+    const sample = sampleTextFor(mode);
+    applyParsedText(sample, mode);
+    const confirmation =
+      mode === 'vin'
+        ? 'Glasses audio: VIN capture received. Plate text parsed for review.'
+        : 'Glasses audio: Work order capture received. Ticket text parsed for review.';
+    setAudioConfirmation(confirmation);
+    setStatusMessage(
+      'Simulated glasses capture complete. Edit any field before applying.',
+    );
+  };
+
+  const handleImportedPhoto = (uri: string | null, simulated: boolean) => {
+    if (uri) {
+      setPhotoUri(uri);
+    }
+
+    if (availableText.trim()) {
+      applyParsedText(availableText, mode);
+      setStatusMessage(
+        simulated
+          ? 'Simulated photo import complete. Review the parsed fields.'
+          : 'Photo imported. Parsed any available text for review.',
+      );
+      return;
+    }
+
+    setParsed({ rawText: '' });
+    setStatusMessage(
+      simulated
+        ? 'Simulated photo import. Expo Go cannot OCR the image, so use Simulate Scan or type the plate text below.'
+        : 'Photo imported. Expo Go cannot OCR the image, so use Simulate Scan or type the plate text below.',
+    );
+  };
+
+  const handlePickPhoto = async () => {
+    if (pickingPhoto) return;
+
+    setPickingPhoto(true);
+    try {
+      const permissionResult =
+        await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!permissionResult.granted) {
+        setStatusMessage(
+          'Photo library access is needed to import a VIN plate or work order photo. Simulate Photo Import still works in Expo Go.',
+        );
+        return;
+      }
+
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        quality: 0.7,
+      });
+
+      if (result.canceled || !result.assets[0]?.uri) {
+        setStatusMessage('Photo import canceled. Pick another photo when ready.');
+        return;
+      }
+
+      handleImportedPhoto(result.assets[0].uri, false);
+    } catch {
+      setStatusMessage(
+        'Photo import failed. Use Simulate Photo Import to test parsing in Expo Go.',
+      );
+    } finally {
+      setPickingPhoto(false);
+    }
+  };
+
+  const handleSimulatePhotoImport = () => {
+    handleImportedPhoto(null, true);
+    applyParsedText(sampleTextFor(mode), mode);
+    setStatusMessage(
+      'Simulated Expo Go photo import complete. Edit any field before applying.',
     );
   };
 
@@ -138,6 +263,9 @@ function CameraScannerSheet({
   };
 
   const permissionGranted = Boolean(permission?.granted);
+  const isPhoneCamera = source === 'phone_camera';
+  const isSmartGlasses = source === 'smart_glasses';
+  const isPhotoImport = source === 'photo_import';
 
   return (
     <SafeAreaView style={styles.container}>
@@ -156,6 +284,31 @@ function CameraScannerSheet({
         </Pressable>
       </View>
 
+      <View style={styles.sourceRow}>
+        {SCAN_SOURCE_OPTIONS.map((option) => {
+          const selected = source === option.id;
+          return (
+            <Pressable
+              key={option.id}
+              onPress={() => handleSourceChange(option.id)}
+              style={[styles.sourcePill, selected && styles.sourcePillSelected]}
+              accessibilityRole="radio"
+              accessibilityState={{ selected }}
+              accessibilityLabel={`Scan source ${option.label}`}
+            >
+              <Text
+                style={[
+                  styles.sourcePillText,
+                  selected && styles.sourcePillTextSelected,
+                ]}
+              >
+                {option.shortLabel}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
       <View style={styles.modeRow}>
         <ModeChip
           label="VIN Plate"
@@ -167,20 +320,50 @@ function CameraScannerSheet({
           selected={mode === 'work_order'}
           onPress={() => handleModeChange('work_order')}
         />
-        <Pressable
-          style={[styles.torchBtn, torchOn && styles.torchBtnOn]}
-          onPress={() => setTorchOn((value) => !value)}
-          accessibilityRole="button"
-          accessibilityLabel="Toggle flashlight"
-        >
-          <Text style={[styles.torchBtnText, torchOn && styles.torchBtnTextOn]}>
-            {torchOn ? 'Torch On' : 'Torch'}
-          </Text>
-        </Pressable>
+        {isPhoneCamera ? (
+          <Pressable
+            style={[styles.torchBtn, torchOn && styles.torchBtnOn]}
+            onPress={() => setTorchOn((value) => !value)}
+            accessibilityRole="button"
+            accessibilityLabel="Toggle flashlight"
+          >
+            <Text style={[styles.torchBtnText, torchOn && styles.torchBtnTextOn]}>
+              {torchOn ? 'Torch On' : 'Torch'}
+            </Text>
+          </Pressable>
+        ) : null}
       </View>
 
       <View style={styles.previewWrap}>
-        {!permission ? (
+        {isSmartGlasses ? (
+          <View style={styles.glassesPanel}>
+            <Text style={styles.glassesEyebrow}>TOOLBOX MODE</Text>
+            <Text style={styles.glassesTitle}>Waiting for Glasses Capture</Text>
+            <Text style={styles.glassesCopy}>
+              Point the smart glasses at the VIN plate or work order. Fleet Lens
+              will parse the capture when the glasses send it.
+            </Text>
+            {audioConfirmation ? (
+              <Text style={styles.glassesAudio}>{audioConfirmation}</Text>
+            ) : null}
+          </View>
+        ) : isPhotoImport ? (
+          photoUri ? (
+            <Image
+              source={{ uri: photoUri }}
+              style={styles.preview}
+              contentFit="cover"
+            />
+          ) : (
+            <View style={styles.importPanel}>
+              <Text style={styles.importTitle}>Import a saved photo</Text>
+              <Text style={styles.importCopy}>
+                Choose a VIN plate or work order photo already on this device.
+                Parsed fields open in the same review flow.
+              </Text>
+            </View>
+          )
+        ) : !permission ? (
           <View style={styles.permissionBox}>
             <ActivityIndicator color="#D4AF37" />
             <Text style={styles.permissionText}>Checking camera permission…</Text>
@@ -222,45 +405,96 @@ function CameraScannerSheet({
           />
         )}
 
-        <View pointerEvents="none" style={styles.reticle}>
-          <View style={[styles.corner, styles.cornerTL]} />
-          <View style={[styles.corner, styles.cornerTR]} />
-          <View style={[styles.corner, styles.cornerBL]} />
-          <View style={[styles.corner, styles.cornerBR]} />
-        </View>
+        {isPhoneCamera ? (
+          <View pointerEvents="none" style={styles.reticle}>
+            <View style={[styles.corner, styles.cornerTL]} />
+            <View style={[styles.corner, styles.cornerTR]} />
+            <View style={[styles.corner, styles.cornerBL]} />
+            <View style={[styles.corner, styles.cornerBR]} />
+          </View>
+        ) : null}
       </View>
 
       <Text style={styles.status}>{statusMessage}</Text>
 
-      <View style={styles.actionRow}>
+      {isPhoneCamera ? (
+        <View style={styles.actionRow}>
+          <Pressable
+            style={[
+              styles.captureBtn,
+              (!permissionGranted || capturing) && styles.btnDisabled,
+            ]}
+            onPress={handleCapture}
+            disabled={!permissionGranted || capturing}
+          >
+            <Text style={styles.captureBtnText}>
+              {capturing ? 'Capturing…' : 'Capture Photo'}
+            </Text>
+          </Pressable>
+          {photoUri ? (
+            <Pressable
+              style={styles.secondaryBtn}
+              onPress={() => {
+                setPhotoUri(null);
+                setCameraReady(false);
+              }}
+            >
+              <Text style={styles.secondaryBtnText}>Retake</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
+
+      {isPhotoImport ? (
+        <View style={styles.actionRow}>
+          <Pressable
+            style={[styles.captureBtn, pickingPhoto && styles.btnDisabled]}
+            onPress={() => void handlePickPhoto()}
+            disabled={pickingPhoto}
+          >
+            <Text style={styles.captureBtnText}>
+              {pickingPhoto ? 'Opening gallery…' : 'Pick Photo'}
+            </Text>
+          </Pressable>
+          {photoUri ? (
+            <Pressable
+              style={styles.secondaryBtn}
+              onPress={() => {
+                setPhotoUri(null);
+                setStatusMessage(statusForSource('photo_import'));
+              }}
+            >
+              <Text style={styles.secondaryBtnText}>Choose Another</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
+
+      {isPhoneCamera ? (
+        <Pressable style={styles.simulateBtn} onPress={handleSimulateScan}>
+          <Text style={styles.simulateBtnText}>Simulate Scan (Expo Go)</Text>
+        </Pressable>
+      ) : null}
+
+      {isSmartGlasses ? (
         <Pressable
-          style={[
-            styles.captureBtn,
-            (!permissionGranted || capturing) && styles.btnDisabled,
-          ]}
-          onPress={handleCapture}
-          disabled={!permissionGranted || capturing}
+          style={styles.simulateBtn}
+          onPress={handleSimulateGlassesCapture}
         >
-          <Text style={styles.captureBtnText}>
-            {capturing ? 'Capturing…' : 'Capture Photo'}
+          <Text style={styles.simulateBtnText}>Simulate Glasses Capture</Text>
+        </Pressable>
+      ) : null}
+
+      {isPhotoImport ? (
+        <Pressable
+          style={styles.simulateBtn}
+          onPress={handleSimulatePhotoImport}
+        >
+          <Text style={styles.simulateBtnText}>
+            Simulate Photo Import (Expo Go)
           </Text>
         </Pressable>
-        {photoUri ? (
-          <Pressable
-            style={styles.secondaryBtn}
-            onPress={() => {
-              setPhotoUri(null);
-              setCameraReady(false);
-            }}
-          >
-            <Text style={styles.secondaryBtnText}>Retake</Text>
-          </Pressable>
-        ) : null}
-      </View>
-
-      <Pressable style={styles.simulateBtn} onPress={handleSimulateScan}>
-        <Text style={styles.simulateBtnText}>Simulate Scan (Expo Go)</Text>
-      </Pressable>
+      ) : null}
 
       <ScrollView
         style={styles.reviewScroll}
@@ -400,6 +634,27 @@ const styles = StyleSheet.create({
   brand: { color: '#D4AF37', fontSize: 11, fontWeight: '700', letterSpacing: 1.5 },
   title: { color: '#F9FAFB', fontSize: 22, fontWeight: '800', marginTop: 4 },
   closeLink: { color: '#D4AF37', fontSize: 15, fontWeight: '700', marginTop: 10 },
+  sourceRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 20,
+    marginBottom: 10,
+  },
+  sourcePill: {
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: '#374151',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    backgroundColor: '#131922',
+  },
+  sourcePillSelected: {
+    borderColor: '#34D399',
+    backgroundColor: '#1A241E',
+  },
+  sourcePillText: { color: '#9CA3AF', fontSize: 12, fontWeight: '700' },
+  sourcePillTextSelected: { color: '#6EE7B7' },
   modeRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -453,6 +708,52 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   permissionText: { color: '#D1D5DB', fontSize: 14, lineHeight: 20 },
+  glassesPanel: {
+    flex: 1,
+    padding: 16,
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: '#05070A',
+  },
+  glassesEyebrow: {
+    color: '#34D399',
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 1.4,
+  },
+  glassesTitle: {
+    color: '#F9FAFB',
+    fontSize: 18,
+    fontWeight: '800',
+  },
+  glassesCopy: {
+    color: '#9CA3AF',
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  glassesAudio: {
+    color: '#6EE7B7',
+    fontSize: 12,
+    fontWeight: '700',
+    lineHeight: 18,
+    marginTop: 4,
+  },
+  importPanel: {
+    flex: 1,
+    padding: 16,
+    justifyContent: 'center',
+    gap: 8,
+  },
+  importTitle: {
+    color: '#F9FAFB',
+    fontSize: 18,
+    fontWeight: '800',
+  },
+  importCopy: {
+    color: '#9CA3AF',
+    fontSize: 13,
+    lineHeight: 18,
+  },
   reticle: {
     ...StyleSheet.absoluteFill,
     margin: 22,
