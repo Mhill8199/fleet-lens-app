@@ -4,6 +4,7 @@ import {
   DEFAULT_HUD_SETTINGS,
   type HudSettings,
 } from '@/components/HudSettingsModal';
+import type { WorkOrderLineItem } from '@/services/timeTracker';
 
 export type LogEntry = {
   id: string;
@@ -30,6 +31,7 @@ export type DiagnosticJob = {
   faultCode: string;
   logs: LogEntry[];
   hudState: HudCardState;
+  lineItems: WorkOrderLineItem[];
   updatedAt: string;
 };
 
@@ -59,6 +61,28 @@ function asString(value: unknown): string {
   return typeof value === 'string' ? value : '';
 }
 
+function normalizeLineItem(raw: unknown): WorkOrderLineItem | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const item = raw as Partial<WorkOrderLineItem>;
+  const id = asString(item.id);
+  const title = asString(item.title).trim();
+  if (!id || !title) return null;
+  const status =
+    item.status === 'in_progress' || item.status === 'done' ? item.status : 'open';
+  return { id, title, status };
+}
+
+export function normalizeLineItems(value: unknown): WorkOrderLineItem[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((item) => normalizeLineItem(item))
+    .filter((item): item is WorkOrderLineItem => item !== null);
+}
+
+export function createLineItemId(): string {
+  return `line-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
 export function normalizeJob(job: Partial<DiagnosticJob> | undefined): DiagnosticJob {
   const blank = createBlankJob();
   if (!job) return blank;
@@ -84,6 +108,7 @@ export function normalizeJob(job: Partial<DiagnosticJob> | undefined): Diagnosti
     faultCode: asString(job.faultCode),
     logs: Array.isArray(job.logs) ? job.logs : blank.logs,
     hudState: job.hudState ?? blank.hudState,
+    lineItems: normalizeLineItems(job.lineItems),
     updatedAt: asString(job.updatedAt) || blank.updatedAt,
   };
 }
@@ -108,6 +133,7 @@ export function createDemoJob(): DiagnosticJob {
       },
     ],
     hudState: { ...DEFAULT_HUD_CARD },
+    lineItems: [],
     updatedAt: new Date().toISOString(),
   };
 }
@@ -136,6 +162,7 @@ export function createBlankJob(): DiagnosticJob {
       spec: 'Year / make / model + ESN',
       next: 'Start live triage',
     },
+    lineItems: [],
     updatedAt: new Date().toISOString(),
   };
 }
