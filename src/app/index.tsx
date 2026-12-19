@@ -1,98 +1,404 @@
-import * as Device from 'expo-device';
-import { Platform, StyleSheet } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  SafeAreaView,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from 'react-native';
 
-import { AnimatedIcon } from '@/components/animated-icon';
-import { HintRow } from '@/components/hint-row';
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { WebBadge } from '@/components/web-badge';
-import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
+import { HudPreviewCard } from '@/components/HudPreviewCard';
+import {
+  DEFAULT_HUD_SETTINGS,
+  HudSettingsModal,
+  type HudSettings,
+} from '@/components/HudSettingsModal';
+import {
+  createBlankJob,
+  loadHudSettings,
+  loadJobStore,
+  saveHudSettings,
+  saveJobStore,
+  type DiagnosticJob,
+  type LogEntry,
+} from '@/services/localJobs';
 
-function getDevMenuHint() {
-  if (Platform.OS === 'web') {
-    return <ThemedText type="small">use browser devtools</ThemedText>;
-  }
-  if (Device.isDevice) {
+export default function FleetLensHome() {
+  const [hydrated, setHydrated] = useState(false);
+  const [mode, setMode] = useState<'setup' | 'triage'>('setup');
+  const [jobs, setJobs] = useState<DiagnosticJob[]>([]);
+  const [activeJobId, setActiveJobId] = useState<string>('');
+  const [prompt, setPrompt] = useState('');
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [hudSettings, setHudSettings] = useState<HudSettings>(DEFAULT_HUD_SETTINGS);
+
+  const activeJob = useMemo(
+    () => jobs.find((job) => job.id === activeJobId) ?? jobs[0],
+    [jobs, activeJobId],
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+
+    (async () => {
+      const [store, settings] = await Promise.all([loadJobStore(), loadHudSettings()]);
+      if (cancelled) return;
+      setJobs(store.jobs);
+      setActiveJobId(store.activeJobId);
+      setHudSettings(settings);
+      setHydrated(true);
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!hydrated || !activeJobId || jobs.length === 0) return;
+    void saveJobStore({ activeJobId, jobs });
+  }, [hydrated, activeJobId, jobs]);
+
+  const updateActiveJob = (patch: Partial<DiagnosticJob>) => {
+    setJobs((prev) =>
+      prev.map((job) =>
+        job.id === activeJobId
+          ? { ...job, ...patch, updatedAt: new Date().toISOString() }
+          : job,
+      ),
+    );
+  };
+
+  const handleCreateJob = () => {
+    const next = createBlankJob();
+    setJobs((prev) => [next, ...prev]);
+    setActiveJobId(next.id);
+    setMode('setup');
+    setPrompt('');
+  };
+
+  const handleSelectJob = (jobId: string) => {
+    setActiveJobId(jobId);
+    setMode('setup');
+    setPrompt('');
+  };
+
+  const handleSend = () => {
+    if (!activeJob) return;
+    const cleaned = prompt.trim();
+    if (!cleaned) return;
+
+    const userMsg: LogEntry = {
+      id: Date.now().toString(),
+      speaker: 'tech',
+      text: cleaned,
+    };
+
+    const reply: LogEntry = {
+      id: (Date.now() + 1).toString(),
+      speaker: 'ai',
+      text: 'Logged. Next test: measure Pin 1 to Pin 3 voltage at the differential pressure sensor connector with key ON, engine OFF.',
+    };
+
+    updateActiveJob({
+      logs: [...activeJob.logs, userMsg, reply],
+      hudState: {
+        step: 'Test Pin 1-3 voltage (KOEO)',
+        spec: 'Target: 4.75V - 5.25V DC',
+        next: 'Report voltage reading',
+      },
+    });
+    setPrompt('');
+  };
+
+  const handleHudSettingsChange = (settings: HudSettings) => {
+    setHudSettings(settings);
+    void saveHudSettings(settings);
+  };
+
+  if (!hydrated || !activeJob) {
     return (
-      <ThemedText type="small">
-        shake device or press <ThemedText type="code">m</ThemedText> in terminal
-      </ThemedText>
+      <SafeAreaView style={styles.container}>
+        <View style={styles.loading}>
+          <Text style={styles.brand}>SOLIS NOIR • FLEET LENS</Text>
+          <Text style={styles.subtitle}>Loading saved diagnostic jobs…</Text>
+        </View>
+      </SafeAreaView>
     );
   }
-  const shortcut = Platform.OS === 'android' ? 'cmd+m (or ctrl+m)' : 'cmd+d';
-  return (
-    <ThemedText type="small">
-      press <ThemedText type="code">{shortcut}</ThemedText>
-    </ThemedText>
-  );
-}
 
-export default function HomeScreen() {
-  return (
-    <ThemedView style={styles.container}>
-      <SafeAreaView style={styles.safeArea}>
-        <ThemedView style={styles.heroSection}>
-          <AnimatedIcon />
-          <ThemedText type="title" style={styles.title}>
-            Welcome to&nbsp;Expo
-          </ThemedText>
-        </ThemedView>
+  if (mode === 'setup') {
+    return (
+      <SafeAreaView style={styles.container}>
+        <ScrollView contentContainerStyle={styles.scroll}>
+          <Text style={styles.brand}>SOLIS NOIR • FLEET LENS</Text>
+          <Text style={styles.title}>Diagnostic Jobs</Text>
+          <Text style={styles.subtitle}>
+            Create or switch jobs on this device, then lock the session to an exact chassis
+            and ESN before starting hands-free triage.
+          </Text>
 
-        <ThemedText type="code" style={styles.code}>
-          get started
-        </ThemedText>
+          <View style={styles.jobListHeader}>
+            <Text style={styles.sectionTitle}>Saved jobs</Text>
+            <TouchableOpacity style={styles.secondaryBtn} onPress={handleCreateJob}>
+              <Text style={styles.secondaryBtnText}>+ New Job</Text>
+            </TouchableOpacity>
+          </View>
 
-        <ThemedView type="backgroundElement" style={styles.stepContainer}>
-          <HintRow
-            title="Try editing"
-            hint={<ThemedText type="code">src/app/index.tsx</ThemedText>}
-          />
-          <HintRow title="Dev tools" hint={getDevMenuHint()} />
-          <HintRow
-            title="Fresh start"
-            hint={<ThemedText type="code">npm run reset-project</ThemedText>}
-          />
-        </ThemedView>
+          <View style={styles.jobList}>
+            {jobs.map((job) => {
+              const selected = job.id === activeJob.id;
+              const label = job.vehicleYmm.trim() || 'Untitled job';
+              const meta = [job.engineModel, job.esnVin].filter(Boolean).join(' • ');
+              return (
+                <TouchableOpacity
+                  key={job.id}
+                  style={[styles.jobChip, selected && styles.jobChipSelected]}
+                  onPress={() => handleSelectJob(job.id)}
+                >
+                  <Text style={[styles.jobChipTitle, selected && styles.jobChipTitleSelected]}>
+                    {label}
+                  </Text>
+                  <Text style={styles.jobChipMeta}>
+                    {meta || 'No chassis locked yet'}
+                    {selected ? '  •  Active' : ''}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
 
-        {Platform.OS === 'web' && <WebBadge />}
+          <Text style={styles.titleSmall}>Edit active job</Text>
+
+          <View style={styles.card}>
+            <Text style={styles.label}>Vehicle (Year / Make / Model)</Text>
+            <TextInput
+              style={styles.input}
+              value={activeJob.vehicleYmm}
+              onChangeText={(vehicleYmm) => updateActiveJob({ vehicleYmm })}
+              placeholder="2019 Kenworth T880"
+              placeholderTextColor="#6B7280"
+            />
+
+            <Text style={styles.label}>Engine Model</Text>
+            <TextInput
+              style={styles.input}
+              value={activeJob.engineModel}
+              onChangeText={(engineModel) => updateActiveJob({ engineModel })}
+              placeholder="Cummins X15"
+              placeholderTextColor="#6B7280"
+            />
+
+            <Text style={styles.label}>ESN / VIN</Text>
+            <TextInput
+              style={styles.input}
+              value={activeJob.esnVin}
+              onChangeText={(esnVin) => updateActiveJob({ esnVin })}
+              placeholder="80123456"
+              placeholderTextColor="#6B7280"
+            />
+
+            <Text style={styles.label}>Active Fault Codes (J1939 / OBD-II)</Text>
+            <TextInput
+              style={styles.input}
+              value={activeJob.faultCode}
+              onChangeText={(faultCode) => updateActiveJob({ faultCode })}
+              placeholder="1922 / SPN 3251 FMI 0"
+              placeholderTextColor="#6B7280"
+            />
+          </View>
+
+          <TouchableOpacity
+            style={styles.primaryBtn}
+            onPress={() => setMode('triage')}
+          >
+            <Text style={styles.primaryBtnText}>Start Live Triage →</Text>
+          </TouchableOpacity>
+        </ScrollView>
       </SafeAreaView>
-    </ThemedView>
+    );
+  }
+
+  return (
+    <SafeAreaView style={styles.container}>
+      <ScrollView contentContainerStyle={styles.scroll}>
+        <View style={styles.triageHeader}>
+          <View style={styles.triageHeaderCopy}>
+            <Text style={styles.brand}>
+              {(activeJob.engineModel || 'ENGINE').toUpperCase()} • ESN {activeJob.esnVin || '—'}
+            </Text>
+            <Text style={styles.triageVehicle}>
+              {activeJob.vehicleYmm || 'Untitled job'}
+            </Text>
+          </View>
+          <View style={styles.triageActions}>
+            <TouchableOpacity
+              onPress={() => setSettingsOpen(true)}
+              accessibilityRole="button"
+              accessibilityLabel="Open HUD settings"
+              style={styles.gearBtn}
+            >
+              <Text style={styles.gearIcon}>⚙</Text>
+            </TouchableOpacity>
+            <TouchableOpacity onPress={() => setMode('setup')}>
+              <Text style={styles.backLink}>← Edit Job</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+
+        <HudPreviewCard
+          step={activeJob.hudState.step}
+          spec={activeJob.hudState.spec}
+          nextHint={activeJob.hudState.next}
+        />
+
+        <View style={styles.logBox}>
+          {activeJob.logs.map((item) => (
+            <View
+              key={item.id}
+              style={[
+                styles.msgBubble,
+                item.speaker === 'tech' ? styles.techBubble : styles.aiBubble,
+              ]}
+            >
+              <Text style={styles.msgSpeaker}>
+                {item.speaker === 'tech' ? 'TECH' : 'FLEET LENS CO-PILOT'}
+              </Text>
+              <Text style={styles.msgText}>{item.text}</Text>
+            </View>
+          ))}
+        </View>
+
+        <View style={styles.inputRow}>
+          <TextInput
+            style={[styles.input, { flex: 1, marginBottom: 0 }]}
+            placeholder='Type reading or note (e.g. "Tubes are clear")'
+            placeholderTextColor="#6B7280"
+            value={prompt}
+            onChangeText={setPrompt}
+          />
+          <TouchableOpacity style={styles.sendBtn} onPress={handleSend}>
+            <Text style={styles.sendBtnText}>Send</Text>
+          </TouchableOpacity>
+        </View>
+      </ScrollView>
+
+      <HudSettingsModal
+        visible={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        initialSettings={hudSettings}
+        onChange={handleHudSettingsChange}
+      />
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    justifyContent: 'center',
+  container: { flex: 1, backgroundColor: '#0B0F14' },
+  loading: { flex: 1, padding: 20, justifyContent: 'center', gap: 8 },
+  scroll: { padding: 20, gap: 16 },
+  brand: { color: '#D4AF37', fontSize: 11, fontWeight: '700', letterSpacing: 1.5 },
+  title: { color: '#F9FAFB', fontSize: 28, fontWeight: '800' },
+  titleSmall: { color: '#F9FAFB', fontSize: 20, fontWeight: '800' },
+  subtitle: { color: '#9CA3AF', fontSize: 14, lineHeight: 20 },
+  sectionTitle: { color: '#D1D5DB', fontSize: 13, fontWeight: '700', letterSpacing: 0.4 },
+  card: {
+    backgroundColor: '#131922',
+    borderRadius: 14,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: '#1F2937',
+  },
+  label: { color: '#D1D5DB', fontSize: 12, fontWeight: '600', marginBottom: 6 },
+  input: {
+    backgroundColor: '#0B0F14',
+    color: '#F9FAFB',
+    borderRadius: 10,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: '#374151',
+    marginBottom: 14,
+    fontSize: 15,
+  },
+  primaryBtn: {
+    backgroundColor: '#D4AF37',
+    borderRadius: 12,
+    paddingVertical: 15,
+    alignItems: 'center',
+  },
+  primaryBtnText: { color: '#0B0F14', fontSize: 16, fontWeight: '800' },
+  secondaryBtn: {
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#D4AF37',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  secondaryBtnText: { color: '#D4AF37', fontSize: 13, fontWeight: '700' },
+  jobListHeader: {
     flexDirection: 'row',
-  },
-  safeArea: {
-    flex: 1,
-    paddingHorizontal: Spacing.four,
+    justifyContent: 'space-between',
     alignItems: 'center',
-    gap: Spacing.three,
-    paddingBottom: BottomTabInset + Spacing.three,
-    maxWidth: MaxContentWidth,
   },
-  heroSection: {
+  jobList: { gap: 10 },
+  jobChip: {
+    backgroundColor: '#131922',
+    borderRadius: 12,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: '#1F2937',
+    gap: 4,
+  },
+  jobChipSelected: {
+    borderColor: '#D4AF37',
+    backgroundColor: '#16140C',
+  },
+  jobChipTitle: { color: '#F9FAFB', fontSize: 16, fontWeight: '700' },
+  jobChipTitleSelected: { color: '#D4AF37' },
+  jobChipMeta: { color: '#9CA3AF', fontSize: 12 },
+  triageHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 12,
+  },
+  triageHeaderCopy: { flex: 1 },
+  triageActions: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  triageVehicle: { color: '#F9FAFB', fontSize: 20, fontWeight: '700' },
+  gearBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: '#374151',
     alignItems: 'center',
     justifyContent: 'center',
-    flex: 1,
-    paddingHorizontal: Spacing.four,
-    gap: Spacing.four,
+    backgroundColor: '#131922',
   },
-  title: {
-    textAlign: 'center',
+  gearIcon: { color: '#D4AF37', fontSize: 18, lineHeight: 20 },
+  backLink: { color: '#D4AF37', fontSize: 13, fontWeight: '600' },
+  logBox: { gap: 10 },
+  msgBubble: { padding: 12, borderRadius: 10, borderWidth: 1 },
+  aiBubble: {
+    backgroundColor: '#131922',
+    borderColor: '#1F2937',
   },
-  code: {
-    textTransform: 'uppercase',
+  techBubble: {
+    backgroundColor: '#1A241E',
+    borderColor: '#2E4C38',
+    alignSelf: 'flex-end',
+    maxWidth: '90%',
   },
-  stepContainer: {
-    gap: Spacing.three,
-    alignSelf: 'stretch',
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.four,
-    borderRadius: Spacing.four,
+  msgSpeaker: { color: '#9CA3AF', fontSize: 10, fontWeight: '700', marginBottom: 4 },
+  msgText: { color: '#F3F4F6', fontSize: 14, lineHeight: 20 },
+  inputRow: { flexDirection: 'row', gap: 10, alignItems: 'center' },
+  sendBtn: {
+    backgroundColor: '#D4AF37',
+    paddingHorizontal: 18,
+    paddingVertical: 13,
+    borderRadius: 10,
   },
+  sendBtnText: { color: '#0B0F14', fontWeight: '800' },
 });
