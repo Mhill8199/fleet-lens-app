@@ -14,6 +14,7 @@ import { ActiveTimerBanner } from '@/components/ActiveTimerBanner';
 import { useResponsive } from '@/hooks/useResponsive';
 import { CameraScannerModal } from '@/components/CameraScannerModal';
 import { HudPreviewCard } from '@/components/HudPreviewCard';
+import { PartsRequestModal } from '@/components/PartsRequestModal';
 import {
   DEFAULT_HUD_SETTINGS,
   HudSettingsModal,
@@ -37,6 +38,16 @@ import {
   saveScanSource,
   type ScanSource,
 } from '@/services/scanPreferences';
+import {
+  buildRequisitionPacket,
+  type PartsRequest,
+  type RequisitionPacket,
+} from '@/services/partsRequisition';
+import {
+  DEFAULT_TECH_IDENTITY,
+  loadTechIdentity,
+  type TechIdentity,
+} from '@/services/techIdentity';
 import type { TimeTagSelection } from '@/components/TimeTagSheet';
 import {
   formatDuration,
@@ -67,6 +78,8 @@ export default function FleetLensHome() {
   const [timeEntries, setTimeEntries] = useState<TimeEntry[]>([]);
   const [activeEntry, setActiveEntry] = useState<TimeEntry | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [techIdentity, setTechIdentity] = useState<TechIdentity>(DEFAULT_TECH_IDENTITY);
+  const [partsPacket, setPartsPacket] = useState<RequisitionPacket | null>(null);
 
   const activeJob = useMemo(
     () => jobs.find((job) => job.id === activeJobId) ?? jobs[0],
@@ -78,12 +91,14 @@ export default function FleetLensHome() {
     : undefined;
 
   const hydrate = useCallback(async () => {
-    const [store, settings, tracker, preferredScanSource] = await Promise.all([
+    const [store, settings, tracker, preferredScanSource, identity] = await Promise.all([
       loadJobStore(),
       loadHudSettings(),
       loadTimeTrackerState(),
       loadScanSource(),
+      loadTechIdentity(),
     ]);
+    setTechIdentity(identity);
     setJobs(store.jobs);
     setActiveJobId(store.activeJobId);
     setHudSettings(settings);
@@ -224,6 +239,32 @@ export default function FleetLensHome() {
       timeType: next.timeType,
     });
     applyTrackerState(tracker.entries, tracker.activeEntry);
+  };
+
+  const openPartsRequest = () => {
+    if (!activeJob) return;
+    setPartsPacket(
+      buildRequisitionPacket({
+        job: activeJob,
+        activeEntry,
+        identity: techIdentity,
+      }),
+    );
+  };
+
+  const handlePartsRequestSaved = async (
+    request: PartsRequest,
+    stoppedProgress: boolean,
+  ) => {
+    setPartsPacket(null);
+    if (!stoppedProgress || !activeEntry || !activeJob) return;
+    const matchesJob = activeEntry.jobId === activeJob.id;
+    const matchesLine =
+      (activeEntry.lineItemId ?? null) === (request.lineItemId ?? null);
+    if (matchesJob && matchesLine) {
+      const tracker = await updateActiveEntryTags({ laborStatus: 'waiting_parts' });
+      applyTrackerState(tracker.entries, tracker.activeEntry);
+    }
   };
 
   const handleStartTriage = async () => {
@@ -454,6 +495,28 @@ export default function FleetLensHome() {
     />
   );
 
+  const partsRequestButton = (
+    <TouchableOpacity
+      style={styles.partsRequestBtn}
+      onPress={openPartsRequest}
+      accessibilityRole="button"
+      accessibilityLabel="Parts Request"
+    >
+      <Text style={styles.partsRequestBtnText}>Parts Request</Text>
+    </TouchableOpacity>
+  );
+
+  const partsRequestModal = (
+    <PartsRequestModal
+      visible={Boolean(partsPacket)}
+      packet={partsPacket}
+      onClose={() => setPartsPacket(null)}
+      onSaved={(request, stoppedProgress) =>
+        void handlePartsRequestSaved(request, stoppedProgress)
+      }
+    />
+  );
+
   const settingsModal = (
     <HudSettingsModal
       visible={settingsOpen}
@@ -527,6 +590,7 @@ export default function FleetLensHome() {
               </TouchableOpacity>
             </View>
             {hudCard}
+            {mode === 'triage' ? partsRequestButton : null}
             {mode === 'triage' ? (
               triageNotesSection
             ) : (
@@ -538,6 +602,7 @@ export default function FleetLensHome() {
         </View>
         {scannerModal}
         {settingsModal}
+        {partsRequestModal}
       </SafeAreaView>
     );
   }
@@ -607,10 +672,12 @@ export default function FleetLensHome() {
         </View>
 
         {hudCard}
+        {partsRequestButton}
         {openWorkOrderButton}
         {triageNotesSection}
       </ScrollView>
       {settingsModal}
+      {partsRequestModal}
     </SafeAreaView>
   );
 }
@@ -797,4 +864,15 @@ const styles = StyleSheet.create({
     borderRadius: 10,
   },
   sendBtnText: { color: '#0B0F14', fontWeight: '800' },
+  partsRequestBtn: {
+    backgroundColor: '#1A241E',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#34D399',
+    minHeight: 52,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 14,
+  },
+  partsRequestBtnText: { color: '#6EE7B7', fontSize: 16, fontWeight: '800' },
 });
