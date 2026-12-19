@@ -1,9 +1,79 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
+export type LaborStatus =
+  | 'diagnostics'
+  | 'repair'
+  | 'waiting_parts'
+  | 'waiting_approval'
+  | 'road_test_regen'
+  | 'shop_indirect';
+
+export type SystemTag =
+  | 'aftertreatment'
+  | 'engine_cooling'
+  | 'electrical'
+  | 'air_brakes'
+  | 'driveline_suspension'
+  | 'pm_dot'
+  | 'hydraulics_pto';
+
+export type TimeType = 'billable' | 'warranty' | 'internal' | 'travel';
+
+export const LABOR_STATUSES: LaborStatus[] = [
+  'diagnostics',
+  'repair',
+  'waiting_parts',
+  'waiting_approval',
+  'road_test_regen',
+  'shop_indirect',
+];
+
+export const SYSTEM_TAGS: SystemTag[] = [
+  'aftertreatment',
+  'engine_cooling',
+  'electrical',
+  'air_brakes',
+  'driveline_suspension',
+  'pm_dot',
+  'hydraulics_pto',
+];
+
+export const TIME_TYPES: TimeType[] = ['billable', 'warranty', 'internal', 'travel'];
+
+export const LABOR_STATUS_LABELS: Record<LaborStatus, string> = {
+  diagnostics: 'Diagnostics',
+  repair: 'Repair',
+  waiting_parts: 'Waiting Parts',
+  waiting_approval: 'Waiting Approval',
+  road_test_regen: 'Road Test / Regen',
+  shop_indirect: 'Shop Indirect',
+};
+
+export const SYSTEM_TAG_LABELS: Record<SystemTag, string> = {
+  aftertreatment: 'Aftertreatment',
+  engine_cooling: 'Engine / Cooling',
+  electrical: 'Electrical',
+  air_brakes: 'Air Brakes',
+  driveline_suspension: 'Driveline / Suspension',
+  pm_dot: 'PM / DOT',
+  hydraulics_pto: 'Hydraulics / PTO',
+};
+
+export const TIME_TYPE_LABELS: Record<TimeType, string> = {
+  billable: 'Billable',
+  warranty: 'Warranty',
+  internal: 'Internal',
+  travel: 'Travel',
+};
+
+export const DEFAULT_LABOR_STATUS: LaborStatus = 'repair';
+export const DEFAULT_TIME_TYPE: TimeType = 'billable';
+
 export type WorkOrderLineItem = {
   id: string;
   title: string;
   status: 'open' | 'in_progress' | 'done';
+  systemTag?: SystemTag;
 };
 
 export type TimeEntry = {
@@ -15,6 +85,9 @@ export type TimeEntry = {
   startedAt: string;
   endedAt?: string;
   durationSeconds?: number;
+  laborStatus?: LaborStatus;
+  systemTag?: SystemTag;
+  timeType?: TimeType;
 };
 
 export type TimeTrackerState = {
@@ -27,6 +100,13 @@ export type JobOnInput = {
   jobLabel: string;
   lineItemId?: string;
   lineItemLabel?: string;
+  systemTag?: SystemTag;
+};
+
+export type ActiveEntryTagPatch = {
+  laborStatus?: LaborStatus;
+  systemTag?: SystemTag | null;
+  timeType?: TimeType;
 };
 
 const TIME_ENTRIES_KEY = '@fleet_lens_time_entries_v1';
@@ -42,6 +122,30 @@ function asString(value: unknown): string {
 function asOptionalString(value: unknown): string | undefined {
   const next = asString(value).trim();
   return next ? next : undefined;
+}
+
+export function isLaborStatus(value: unknown): value is LaborStatus {
+  return typeof value === 'string' && LABOR_STATUSES.includes(value as LaborStatus);
+}
+
+export function isSystemTag(value: unknown): value is SystemTag {
+  return typeof value === 'string' && SYSTEM_TAGS.includes(value as SystemTag);
+}
+
+export function isTimeType(value: unknown): value is TimeType {
+  return typeof value === 'string' && TIME_TYPES.includes(value as TimeType);
+}
+
+export function laborStatusLabel(status?: LaborStatus): string {
+  return LABOR_STATUS_LABELS[status ?? DEFAULT_LABOR_STATUS];
+}
+
+export function systemTagLabel(tag?: SystemTag): string | undefined {
+  return tag ? SYSTEM_TAG_LABELS[tag] : undefined;
+}
+
+export function timeTypeLabel(timeType?: TimeType): string {
+  return TIME_TYPE_LABELS[timeType ?? DEFAULT_TIME_TYPE];
 }
 
 function normalizeEntry(raw: unknown): TimeEntry | null {
@@ -67,6 +171,11 @@ function normalizeEntry(raw: unknown): TimeEntry | null {
     startedAt,
     endedAt,
     durationSeconds: endedAt ? durationSeconds : undefined,
+    laborStatus: isLaborStatus(entry.laborStatus)
+      ? entry.laborStatus
+      : DEFAULT_LABOR_STATUS,
+    systemTag: isSystemTag(entry.systemTag) ? entry.systemTag : undefined,
+    timeType: isTimeType(entry.timeType) ? entry.timeType : DEFAULT_TIME_TYPE,
   };
 }
 
@@ -142,6 +251,9 @@ export async function jobOn(input: JobOnInput): Promise<TimeTrackerState> {
     lineItemId: input.lineItemId?.trim() || undefined,
     lineItemLabel: input.lineItemLabel?.trim() || undefined,
     startedAt: now,
+    laborStatus: DEFAULT_LABOR_STATUS,
+    timeType: DEFAULT_TIME_TYPE,
+    systemTag: isSystemTag(input.systemTag) ? input.systemTag : undefined,
   };
 
   const saved = [...closed, next];
@@ -162,6 +274,36 @@ export async function jobOff(): Promise<TimeTrackerState> {
   );
   await writeEntries(saved);
   return { entries: saved, activeEntry: null };
+}
+
+export async function updateActiveEntryTags(
+  patch: ActiveEntryTagPatch,
+): Promise<TimeTrackerState> {
+  const entries = await readEntries();
+  const active = findActiveEntry(entries);
+  if (!active) {
+    return { entries, activeEntry: null };
+  }
+
+  const nextActive: TimeEntry = {
+    ...active,
+    laborStatus: isLaborStatus(patch.laborStatus)
+      ? patch.laborStatus
+      : (active.laborStatus ?? DEFAULT_LABOR_STATUS),
+    timeType: isTimeType(patch.timeType)
+      ? patch.timeType
+      : (active.timeType ?? DEFAULT_TIME_TYPE),
+    systemTag:
+      patch.systemTag === null
+        ? undefined
+        : isSystemTag(patch.systemTag)
+          ? patch.systemTag
+          : active.systemTag,
+  };
+
+  const saved = entries.map((entry) => (entry.id === active.id ? nextActive : entry));
+  await writeEntries(saved);
+  return { entries: saved, activeEntry: nextActive };
 }
 
 export function formatDuration(seconds: number): string {
@@ -193,4 +335,23 @@ export function totalSecondsForLineItem(
   return entries
     .filter((entry) => entry.jobId === jobId && entry.lineItemId === lineItemId)
     .reduce((sum, entry) => sum + elapsedSeconds(entry, nowMs), 0);
+}
+
+export async function getBreakdownByLaborStatus(): Promise<Record<LaborStatus, number>> {
+  const entries = await readEntries();
+  const nowMs = Date.now();
+  const breakdown = LABOR_STATUSES.reduce(
+    (acc, status) => {
+      acc[status] = 0;
+      return acc;
+    },
+    {} as Record<LaborStatus, number>,
+  );
+
+  for (const entry of entries) {
+    const status = entry.laborStatus ?? DEFAULT_LABOR_STATUS;
+    breakdown[status] += elapsedSeconds(entry, nowMs);
+  }
+
+  return breakdown;
 }

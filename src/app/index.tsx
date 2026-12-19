@@ -28,13 +28,18 @@ import {
   type DiagnosticJob,
   type LogEntry,
 } from '@/services/localJobs';
+import type { TimeTagSelection } from '@/components/TimeTagSheet';
 import {
   formatDuration,
   jobOff,
   jobOn,
+  laborStatusLabel,
   loadTimeTrackerState,
+  systemTagLabel,
+  timeTypeLabel,
   totalSecondsForJob,
   totalSecondsForLineItem,
+  updateActiveEntryTags,
   type TimeEntry,
   type WorkOrderLineItem,
 } from '@/services/timeTracker';
@@ -220,6 +225,7 @@ export default function FleetLensHome() {
       jobLabel: jobLabelFor(activeJob),
       lineItemId: selectedLineItem?.id,
       lineItemLabel: selectedLineItem?.title,
+      systemTag: selectedLineItem?.systemTag,
     });
     applyTrackerState(tracker.entries, tracker.activeEntry);
 
@@ -234,6 +240,15 @@ export default function FleetLensHome() {
 
   const handleJobOff = async () => {
     const tracker = await jobOff();
+    applyTrackerState(tracker.entries, tracker.activeEntry);
+  };
+
+  const handleUpdateTags = async (next: TimeTagSelection) => {
+    const tracker = await updateActiveEntryTags({
+      laborStatus: next.laborStatus,
+      systemTag: next.systemTag ?? null,
+      timeType: next.timeType,
+    });
     applyTrackerState(tracker.entries, tracker.activeEntry);
   };
 
@@ -385,6 +400,13 @@ export default function FleetLensHome() {
                         ),
                       )} running`}
                 </Text>
+                <View style={styles.tagBadgeRow}>
+                  <Text style={styles.tagBadge}>{laborStatusLabel(entry.laborStatus)}</Text>
+                  {systemTagLabel(entry.systemTag) ? (
+                    <Text style={styles.tagBadge}>{systemTagLabel(entry.systemTag)}</Text>
+                  ) : null}
+                  <Text style={styles.tagBadge}>{timeTypeLabel(entry.timeType)}</Text>
+                </View>
               </View>
             ))
           )}
@@ -396,7 +418,11 @@ export default function FleetLensHome() {
   if (mode === 'setup') {
     return (
       <SafeAreaView style={styles.container}>
-        <ActiveTimerBanner activeEntry={activeEntry} onJobOff={() => void handleJobOff()} />
+        <ActiveTimerBanner
+          activeEntry={activeEntry}
+          onJobOff={() => void handleJobOff()}
+          onUpdateTags={(next) => void handleUpdateTags(next)}
+        />
         <ScrollView contentContainerStyle={styles.scroll}>
           <Text style={styles.brand}>SOLIS NOIR • FLEET LENS</Text>
           <Text style={styles.title}>Diagnostic Jobs</Text>
@@ -554,7 +580,11 @@ export default function FleetLensHome() {
 
   return (
     <SafeAreaView style={styles.container}>
-      <ActiveTimerBanner activeEntry={activeEntry} onJobOff={() => void handleJobOff()} />
+      <ActiveTimerBanner
+        activeEntry={activeEntry}
+        onJobOff={() => void handleJobOff()}
+        onUpdateTags={(next) => void handleUpdateTags(next)}
+      />
       <ScrollView contentContainerStyle={styles.scroll}>
         <View style={styles.triageHeader}>
           <View style={styles.triageHeaderCopy}>
@@ -741,6 +771,17 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   timeLogTitle: { color: '#F3F4F6', fontSize: 13, fontWeight: '700' },
+  tagBadgeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  tagBadge: {
+    color: '#9CA3AF',
+    fontSize: 11,
+    fontWeight: '700',
+    backgroundColor: '#131922',
+    borderRadius: 999,
+    overflow: 'hidden',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
   triageHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',

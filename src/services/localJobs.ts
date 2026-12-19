@@ -4,7 +4,7 @@ import {
   DEFAULT_HUD_SETTINGS,
   type HudSettings,
 } from '@/components/HudSettingsModal';
-import type { WorkOrderLineItem } from '@/services/timeTracker';
+import { isSystemTag, type WorkOrderLineItem } from '@/services/timeTracker';
 
 export type LogEntry = {
   id: string;
@@ -69,7 +69,12 @@ function normalizeLineItem(raw: unknown): WorkOrderLineItem | null {
   if (!id || !title) return null;
   const status =
     item.status === 'in_progress' || item.status === 'done' ? item.status : 'open';
-  return { id, title, status };
+  return {
+    id,
+    title,
+    status,
+    systemTag: isSystemTag(item.systemTag) ? item.systemTag : undefined,
+  };
 }
 
 export function normalizeLineItems(value: unknown): WorkOrderLineItem[] {

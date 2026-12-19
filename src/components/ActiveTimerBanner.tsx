@@ -1,22 +1,29 @@
 import React, { useEffect, useState } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 
+import { TimeTagSheet, type TimeTagSelection } from '@/components/TimeTagSheet';
 import {
+  DEFAULT_LABOR_STATUS,
+  DEFAULT_TIME_TYPE,
   elapsedSeconds,
   formatDuration,
+  laborStatusLabel,
   type TimeEntry,
 } from '@/services/timeTracker';
 
 export type ActiveTimerBannerProps = {
   activeEntry: TimeEntry | null;
   onJobOff: () => void;
+  onUpdateTags?: (next: TimeTagSelection) => void;
 };
 
 export function ActiveTimerBanner({
   activeEntry,
   onJobOff,
+  onUpdateTags,
 }: ActiveTimerBannerProps) {
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [tagsOpen, setTagsOpen] = useState(false);
 
   useEffect(() => {
     if (!activeEntry) return;
@@ -28,38 +35,70 @@ export function ActiveTimerBanner({
   const duration = activeEntry
     ? formatDuration(elapsedSeconds(activeEntry, nowMs))
     : '00:00:00';
+  const statusLabel = laborStatusLabel(activeEntry?.laborStatus);
+
+  const selection: TimeTagSelection = {
+    laborStatus: activeEntry?.laborStatus ?? DEFAULT_LABOR_STATUS,
+    systemTag: activeEntry?.systemTag,
+    timeType: activeEntry?.timeType ?? DEFAULT_TIME_TYPE,
+  };
 
   return (
-    <View style={[styles.banner, active ? styles.bannerActive : styles.bannerIdle]}>
-      <View style={styles.copy}>
+    <>
+      <View style={[styles.banner, active ? styles.bannerActive : styles.bannerIdle]}>
+        <View style={styles.copy}>
+          {activeEntry ? (
+            <>
+              <Text style={styles.kicker}>CLOCKED ON</Text>
+              <Text style={styles.jobLabel} numberOfLines={1}>
+                {activeEntry.jobLabel}
+                {activeEntry.lineItemLabel ? ` • ${activeEntry.lineItemLabel}` : ''}
+              </Text>
+            </>
+          ) : (
+            <Text style={styles.idleText}>Not clocked onto a job</Text>
+          )}
+        </View>
+
         {activeEntry ? (
-          <>
-            <Text style={styles.kicker}>CLOCKED ON</Text>
-            <Text style={styles.jobLabel} numberOfLines={1}>
-              {activeEntry.jobLabel}
-              {activeEntry.lineItemLabel ? ` • ${activeEntry.lineItemLabel}` : ''}
+          <TouchableOpacity
+            style={styles.statusPill}
+            onPress={() => setTagsOpen(true)}
+            accessibilityRole="button"
+            accessibilityLabel={`Labor status ${statusLabel}. Change time tags`}
+          >
+            <Text style={styles.statusPillText} numberOfLines={1}>
+              {statusLabel} ▾
             </Text>
-          </>
-        ) : (
-          <Text style={styles.idleText}>Not clocked onto a job</Text>
-        )}
+          </TouchableOpacity>
+        ) : null}
+
+        <Text style={[styles.clock, active ? styles.clockActive : styles.clockIdle]}>
+          {duration}
+        </Text>
+
+        {activeEntry ? (
+          <TouchableOpacity
+            style={styles.jobOffBtn}
+            onPress={() => {
+              setTagsOpen(false);
+              onJobOff();
+            }}
+            accessibilityRole="button"
+            accessibilityLabel="Job Off"
+          >
+            <Text style={styles.jobOffText}>Job Off</Text>
+          </TouchableOpacity>
+        ) : null}
       </View>
 
-      <Text style={[styles.clock, active ? styles.clockActive : styles.clockIdle]}>
-        {duration}
-      </Text>
-
-      {activeEntry ? (
-        <TouchableOpacity
-          style={styles.jobOffBtn}
-          onPress={onJobOff}
-          accessibilityRole="button"
-          accessibilityLabel="Job Off"
-        >
-          <Text style={styles.jobOffText}>Job Off</Text>
-        </TouchableOpacity>
-      ) : null}
-    </View>
+      <TimeTagSheet
+        visible={Boolean(activeEntry) && tagsOpen}
+        selection={selection}
+        onChange={(next) => onUpdateTags?.(next)}
+        onClose={() => setTagsOpen(false)}
+      />
+    </>
   );
 }
 
@@ -74,7 +113,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 8,
   },
   bannerActive: {
     backgroundColor: '#10261C',
@@ -87,6 +126,7 @@ const styles = StyleSheet.create({
   copy: {
     flex: 1,
     gap: 2,
+    minWidth: 72,
   },
   kicker: {
     color: '#6EE7B7',
@@ -103,6 +143,22 @@ const styles = StyleSheet.create({
     color: '#94A3B8',
     fontSize: 13,
     fontWeight: '600',
+  },
+  statusPill: {
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: '#34D399',
+    backgroundColor: '#1A241E',
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    minHeight: 36,
+    justifyContent: 'center',
+    maxWidth: 128,
+  },
+  statusPillText: {
+    color: '#6EE7B7',
+    fontSize: 11,
+    fontWeight: '800',
   },
   clock: {
     fontVariant: ['tabular-nums'],
