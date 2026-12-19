@@ -338,6 +338,11 @@ export async function saveJobStore(store: LocalJobStore): Promise<void> {
   await AsyncStorage.setItem(JOBS_KEY, JSON.stringify(store));
 }
 
+export async function clearLocalJobStore(): Promise<LocalJobStore> {
+  await AsyncStorage.removeItem(JOBS_KEY);
+  return loadJobStore();
+}
+
 export async function loadHudSettings(): Promise<HudSettings> {
   const raw = await AsyncStorage.getItem(HUD_SETTINGS_KEY);
   if (!raw) return { ...DEFAULT_HUD_SETTINGS };

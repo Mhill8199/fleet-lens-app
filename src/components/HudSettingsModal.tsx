@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  Alert,
   Modal,
   Pressable,
   ScrollView,
@@ -69,6 +70,8 @@ export type HudSettingsModalProps = {
   onScanSourceChange?: (source: ScanSource) => void;
   displayName?: string;
   onDisplayNameChange?: (name: string) => void;
+  onResetOnboarding?: () => void;
+  onClearLocalWorkOrders?: () => void;
 };
 
 const DISPLAY_MODES: { value: HudDisplayMode; label: string; hint: string }[] = [
@@ -119,6 +122,8 @@ export function HudSettingsModal({
   onScanSourceChange,
   displayName,
   onDisplayNameChange,
+  onResetOnboarding,
+  onClearLocalWorkOrders,
 }: HudSettingsModalProps) {
   return (
     <Modal
@@ -136,6 +141,8 @@ export function HudSettingsModal({
           onScanSourceChange={onScanSourceChange}
           displayName={displayName}
           onDisplayNameChange={onDisplayNameChange}
+          onResetOnboarding={onResetOnboarding}
+          onClearLocalWorkOrders={onClearLocalWorkOrders}
         />
       ) : null}
     </Modal>
@@ -150,6 +157,8 @@ function HudSettingsSheet({
   onScanSourceChange,
   displayName,
   onDisplayNameChange,
+  onResetOnboarding,
+  onClearLocalWorkOrders,
 }: Omit<HudSettingsModalProps, 'visible'>) {
   const [settings, setSettings] = useState<HudSettings>(() =>
     mergeSettings(initialSettings),
@@ -195,6 +204,26 @@ function HudSettingsSheet({
   const handleClose = () => {
     commitDisplayName();
     onClose();
+  };
+
+  const handleResetOnboarding = () => {
+    commitDisplayName();
+    onResetOnboarding?.();
+  };
+
+  const handleClearLocalWorkOrders = () => {
+    Alert.alert(
+      'Clear local work orders?',
+      'This deletes saved jobs on this device. Onboarding, workspace mode, and display name stay as they are.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Clear work orders',
+          style: 'destructive',
+          onPress: () => onClearLocalWorkOrders?.(),
+        },
+      ],
+    );
   };
 
   return (
@@ -492,6 +521,44 @@ function HudSettingsSheet({
                 />
               </View>
             </View>
+
+            {onResetOnboarding ? (
+              <View style={styles.card}>
+                <Text style={styles.sectionLabel}>Testing</Text>
+                <Text style={styles.sectionHint}>
+                  Replay the workspace mode picker and display name setup. Saved
+                  work orders stay on this device.
+                </Text>
+                <Pressable
+                  onPress={handleResetOnboarding}
+                  style={styles.resetBtn}
+                  accessibilityRole="button"
+                  accessibilityLabel="Reset onboarding and switch mode"
+                >
+                  <Text style={styles.resetBtnText}>
+                    Reset Onboarding / Switch Mode
+                  </Text>
+                </Pressable>
+              </View>
+            ) : null}
+
+            {onClearLocalWorkOrders ? (
+              <View style={[styles.card, styles.dangerCard]}>
+                <Text style={styles.sectionLabel}>Danger zone</Text>
+                <Text style={styles.sectionHint}>
+                  Permanently delete saved work orders on this device. This is
+                  separate from resetting onboarding.
+                </Text>
+                <Pressable
+                  onPress={handleClearLocalWorkOrders}
+                  style={styles.dangerBtn}
+                  accessibilityRole="button"
+                  accessibilityLabel="Clear local work orders"
+                >
+                  <Text style={styles.dangerBtnText}>Clear Local Work Orders</Text>
+                </Pressable>
+              </View>
+            ) : null}
           </ScrollView>
       </View>
     </View>
@@ -740,5 +807,34 @@ const styles = StyleSheet.create({
   },
   btStatusOff: {
     color: '#9CA3AF',
+  },
+  resetBtn: {
+    alignItems: 'center',
+    paddingVertical: 14,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#D4AF37',
+    backgroundColor: '#16140C',
+  },
+  resetBtnText: {
+    color: '#D4AF37',
+    fontSize: 15,
+    fontWeight: '800',
+  },
+  dangerCard: {
+    borderColor: '#7F1D1D',
+  },
+  dangerBtn: {
+    alignItems: 'center',
+    paddingVertical: 14,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#EF4444',
+    backgroundColor: '#1C0B0B',
+  },
+  dangerBtnText: {
+    color: '#FCA5A5',
+    fontSize: 15,
+    fontWeight: '800',
   },
 });

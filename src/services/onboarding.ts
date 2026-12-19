@@ -2,10 +2,13 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const ONBOARDING_KEY = 'fleet-lens:onboarding-complete';
 const HUD_SETTINGS_KEY = 'fleet-lens:hud-settings';
+const ONBOARDING_COMPLETE = '1';
+const ONBOARDING_RESET = '0';
 
 export async function isOnboardingComplete(): Promise<boolean> {
   const flag = await AsyncStorage.getItem(ONBOARDING_KEY);
-  if (flag === '1') return true;
+  if (flag === ONBOARDING_COMPLETE) return true;
+  if (flag === ONBOARDING_RESET) return false;
 
   const existingSettings = await AsyncStorage.getItem(HUD_SETTINGS_KEY);
   if (existingSettings) {
@@ -17,5 +20,11 @@ export async function isOnboardingComplete(): Promise<boolean> {
 }
 
 export async function markOnboardingComplete(): Promise<void> {
-  await AsyncStorage.setItem(ONBOARDING_KEY, '1');
+  await AsyncStorage.setItem(ONBOARDING_KEY, ONBOARDING_COMPLETE);
+}
+
+export async function resetOnboarding(): Promise<void> {
+  // Write an explicit incomplete flag so the HUD-settings migration
+  // fallback does not immediately mark onboarding complete again.
+  await AsyncStorage.setItem(ONBOARDING_KEY, ONBOARDING_RESET);
 }

@@ -29,6 +29,7 @@ import { lookupFault } from '@/data/demoFaults';
 import { advanceDiagnosis, completeDiagnosis } from '@/services/diagnosis';
 import {
   chassisVinFor,
+  clearLocalJobStore,
   composeLockIdentity,
   composeVehicleYmm,
   createBlankJob,
@@ -53,7 +54,11 @@ import {
   type PartsRequest,
   type RequisitionPacket,
 } from '@/services/partsRequisition';
-import { isOnboardingComplete, markOnboardingComplete } from '@/services/onboarding';
+import {
+  isOnboardingComplete,
+  markOnboardingComplete,
+  resetOnboarding,
+} from '@/services/onboarding';
 import {
   DEFAULT_TECH_IDENTITY,
   loadTechIdentity,
@@ -348,6 +353,22 @@ export default function FleetLensHome() {
     setHudSettings(result.settings);
     setTechIdentity(identity);
     setNeedsOnboarding(false);
+  };
+
+  const handleResetOnboarding = async () => {
+    await resetOnboarding();
+    setSettingsOpen(false);
+    setNeedsOnboarding(true);
+  };
+
+  const handleClearLocalWorkOrders = async () => {
+    const store = await clearLocalJobStore();
+    setJobs(store.jobs);
+    setActiveJobId(store.activeJobId);
+    setMode('setup');
+    setPrompt('');
+    const miles = await loadDriveMiles(store.activeJobId);
+    setDriveMiles(miles);
   };
 
   const handleScanSourceChange = (source: ScanSource) => {
@@ -784,6 +805,8 @@ export default function FleetLensHome() {
       onScanSourceChange={handleScanSourceChange}
       displayName={techIdentity.authorName}
       onDisplayNameChange={(name) => void handleDisplayNameChange(name)}
+      onResetOnboarding={() => void handleResetOnboarding()}
+      onClearLocalWorkOrders={() => void handleClearLocalWorkOrders()}
     />
   );
 
