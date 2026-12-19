@@ -20,6 +20,7 @@ import {
   type HudSettings,
 } from '@/components/HudSettingsModal';
 import { JobSummaryModal } from '@/components/JobSummaryModal';
+import { ToolPhotoCheckCard } from '@/components/ToolPhotoCheckCard';
 import { PartsRequestModal } from '@/components/PartsRequestModal';
 import { PartsRequestNeededModal } from '@/components/PartsRequestNeededModal';
 import type { TimeTagSelection } from '@/components/TimeTagSheet';
@@ -474,6 +475,13 @@ export default function WorkOrderScreen() {
           onMilesChange={setDriveMiles}
         />
       ) : null}
+      <ToolPhotoCheckCard
+        photoUri={activeJob.toolCheckPhotoUri}
+        capturedAt={activeJob.toolCheckCapturedAt}
+        onCaptured={(toolCheckPhotoUri, toolCheckCapturedAt) =>
+          updateActiveJob({ toolCheckPhotoUri, toolCheckCapturedAt })
+        }
+      />
       {showsQuotesAndBilling(hudSettings.workspaceMode) ? (
         <TouchableOpacity style={styles.secondaryBtn} onPress={() => setSummaryOpen(true)}>
           <Text style={styles.secondaryBtnText}>Quote / Billing Summary</Text>
@@ -803,6 +811,9 @@ export default function WorkOrderScreen() {
           settings={hudSettings}
           driveMiles={driveMiles}
           onClose={() => setSummaryOpen(false)}
+          onToolCheckCaptured={(toolCheckPhotoUri, toolCheckCapturedAt) =>
+            updateActiveJob({ toolCheckPhotoUri, toolCheckCapturedAt })
+          }
         />
       </SafeAreaView>
     );
@@ -831,6 +842,9 @@ export default function WorkOrderScreen() {
         settings={hudSettings}
         driveMiles={driveMiles}
         onClose={() => setSummaryOpen(false)}
+        onToolCheckCaptured={(toolCheckPhotoUri, toolCheckCapturedAt) =>
+          updateActiveJob({ toolCheckPhotoUri, toolCheckCapturedAt })
+        }
       />
     </SafeAreaView>
   );

@@ -46,6 +46,8 @@ export type DiagnosticJob = {
   diagnosticStepIndex: number;
   diagnosisComplete: boolean;
   suggestedRepairTitle?: string;
+  toolCheckPhotoUri?: string;
+  toolCheckCapturedAt?: string;
   updatedAt: string;
 };
 
@@ -169,6 +171,8 @@ export function normalizeJob(job: Partial<DiagnosticJob> | undefined): Diagnosti
         : 0,
     diagnosisComplete: Boolean(job.diagnosisComplete),
     suggestedRepairTitle: asString(job.suggestedRepairTitle).trim() || undefined,
+    toolCheckPhotoUri: asString(job.toolCheckPhotoUri).trim() || undefined,
+    toolCheckCapturedAt: asString(job.toolCheckCapturedAt).trim() || undefined,
     updatedAt: asString(job.updatedAt) || blank.updatedAt,
   };
 }

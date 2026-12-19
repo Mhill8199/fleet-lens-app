@@ -10,6 +10,10 @@ import {
 } from 'react-native';
 
 import type { HudSettings } from '@/components/HudSettingsModal';
+import {
+  ToolPhotoCheckCard,
+  toolCheckStatusLabel,
+} from '@/components/ToolPhotoCheckCard';
 import type { DriveMilesRecord } from '@/services/driveTime';
 import type { DiagnosticJob } from '@/services/localJobs';
 import { vehicleLabelFor } from '@/services/localJobs';
@@ -33,6 +37,7 @@ export type JobSummaryModalProps = {
   settings: HudSettings;
   driveMiles: DriveMilesRecord | null;
   onClose: () => void;
+  onToolCheckCaptured?: (photoUri: string, capturedAt: string) => void;
 };
 
 function hoursFromSeconds(seconds: number): number {
@@ -125,6 +130,11 @@ export function buildJobSummaryText(input: {
     lines.push('', `Total: ${money(total)}`);
   }
 
+  lines.push('', `Tool check: ${toolCheckStatusLabel(input.job.toolCheckPhotoUri)}`);
+  if (input.job.toolCheckCapturedAt) {
+    lines.push(`Verified ${new Date(input.job.toolCheckCapturedAt).toLocaleString()}`);
+  }
+
   return lines.join('\n');
 }
 
@@ -136,6 +146,7 @@ export function JobSummaryModal({
   settings,
   driveMiles,
   onClose,
+  onToolCheckCaptured,
 }: JobSummaryModalProps) {
   const summary = useMemo(() => {
     if (!job) return '';
@@ -165,6 +176,13 @@ export function JobSummaryModal({
             </View>
             <ScrollView contentContainerStyle={styles.scroll}>
               <Text style={styles.body}>{summary}</Text>
+              {onToolCheckCaptured ? (
+                <ToolPhotoCheckCard
+                  photoUri={job.toolCheckPhotoUri}
+                  capturedAt={job.toolCheckCapturedAt}
+                  onCaptured={onToolCheckCaptured}
+                />
+              ) : null}
               <Pressable style={styles.primaryBtn} onPress={() => void handleShare()}>
                 <Text style={styles.primaryBtnText}>Copy / Share Summary</Text>
               </Pressable>

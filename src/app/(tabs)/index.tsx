@@ -755,6 +755,9 @@ export default function FleetLensHome() {
           settings={hudSettings}
           driveMiles={driveMiles}
           onClose={() => setSummaryOpen(false)}
+          onToolCheckCaptured={(toolCheckPhotoUri, toolCheckCapturedAt) =>
+            updateActiveJob({ toolCheckPhotoUri, toolCheckCapturedAt })
+          }
         />
       </SafeAreaView>
     );
@@ -854,6 +857,9 @@ export default function FleetLensHome() {
         settings={hudSettings}
         driveMiles={driveMiles}
         onClose={() => setSummaryOpen(false)}
+        onToolCheckCaptured={(toolCheckPhotoUri, toolCheckCapturedAt) =>
+          updateActiveJob({ toolCheckPhotoUri, toolCheckCapturedAt })
+        }
       />
     </SafeAreaView>
   );
