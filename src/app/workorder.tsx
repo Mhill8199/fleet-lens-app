@@ -14,6 +14,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { ActiveTimerBanner } from '@/components/ActiveTimerBanner';
 import { CameraScannerModal } from '@/components/CameraScannerModal';
 import { CloseoutLineModal } from '@/components/CloseoutLineModal';
+import { PartsRequestModal } from '@/components/PartsRequestModal';
 import type { TimeTagSelection } from '@/components/TimeTagSheet';
 import { useResponsive } from '@/hooks/useResponsive';
 import {
@@ -29,6 +30,13 @@ import {
   unassignedInvoiceParts,
   type StagedInvoicePart,
 } from '@/services/partsInvoice';
+import {
+  buildRequisitionPacket,
+  listPartsRequests,
+  partsRequestBadge,
+  type PartsRequest,
+  type RequisitionPacket,
+} from '@/services/partsRequisition';
 import {
   DEFAULT_SCAN_SOURCE,
   loadScanSource,
@@ -80,6 +88,8 @@ export default function WorkOrderScreen() {
   const [scanSource, setScanSource] = useState<ScanSource>(DEFAULT_SCAN_SOURCE);
   const [scannerOpen, setScannerOpen] = useState(false);
   const [closeoutItemId, setCloseoutItemId] = useState<string | null>(null);
+  const [partsRequests, setPartsRequests] = useState<PartsRequest[]>([]);
+  const [partsPacket, setPartsPacket] = useState<RequisitionPacket | null>(null);
 
   const activeJob = useMemo(
     () => jobs.find((job) => job.id === activeJobId) ?? jobs[0],
@@ -87,12 +97,14 @@ export default function WorkOrderScreen() {
   );
 
   const hydrate = useCallback(async () => {
-    const [store, tracker, identity, preferredScanSource] = await Promise.all([
+    const [store, tracker, identity, preferredScanSource, requests] = await Promise.all([
       loadJobStore(),
       loadTimeTrackerState(),
       loadTechIdentity(),
       loadScanSource(),
+      listPartsRequests(),
     ]);
+    setPartsRequests(requests);
     setScanSource(preferredScanSource);
     setJobs(store.jobs);
     setActiveJobId(store.activeJobId);
@@ -231,6 +243,34 @@ export default function WorkOrderScreen() {
 
   const handleCloseLineItem = (item: WorkOrderLineItem) => {
     setCloseoutItemId(item.id);
+  };
+
+  const openPartsRequest = (lineItem: WorkOrderLineItem | null) => {
+    if (!activeJob) return;
+    setPartsPacket(
+      buildRequisitionPacket({
+        job: activeJob,
+        activeEntry,
+        identity: techIdentity,
+        lineItem,
+      }),
+    );
+  };
+
+  const handlePartsRequestSaved = async (
+    request: PartsRequest,
+    stoppedProgress: boolean,
+  ) => {
+    setPartsRequests((prev) => [request, ...prev.filter((item) => item.id !== request.id)]);
+    setPartsPacket(null);
+    if (!stoppedProgress || !activeEntry || !activeJob) return;
+    const matchesJob = activeEntry.jobId === activeJob.id;
+    const matchesLine =
+      (activeEntry.lineItemId ?? null) === (request.lineItemId ?? null);
+    if (matchesJob && matchesLine) {
+      const tracker = await updateActiveEntryTags({ laborStatus: 'waiting_parts' });
+      applyTrackerState(tracker.entries, tracker.activeEntry);
+    }
   };
 
   const closeoutItem =
@@ -455,6 +495,27 @@ export default function WorkOrderScreen() {
             >
               <Text style={styles.jobOnBtnText}>{clocked ? 'Job Off' : 'Job On'}</Text>
             </TouchableOpacity>
+            {partsRequestBadge(
+              partsRequests.filter(
+                (request) =>
+                  request.jobId === activeJob.id && request.lineItemId === item.id,
+              ),
+            ) ? (
+              <Text style={styles.invoicePill}>
+                {partsRequestBadge(
+                  partsRequests.filter(
+                    (request) =>
+                      request.jobId === activeJob.id && request.lineItemId === item.id,
+                  ),
+                )}
+              </Text>
+            ) : null}
+            <TouchableOpacity
+              style={styles.secondaryBtn}
+              onPress={() => openPartsRequest(item)}
+            >
+              <Text style={styles.secondaryBtnText}>Parts Request</Text>
+            </TouchableOpacity>
 
             <View style={styles.commentList}>
               {comments.length === 0 ? (
@@ -597,6 +658,17 @@ export default function WorkOrderScreen() {
     />
   );
 
+  const partsRequestModal = (
+    <PartsRequestModal
+      visible={Boolean(partsPacket)}
+      packet={partsPacket}
+      onClose={() => setPartsPacket(null)}
+      onSaved={(request, stoppedProgress) =>
+        void handlePartsRequestSaved(request, stoppedProgress)
+      }
+    />
+  );
+
   const closeoutModal = (
     <CloseoutLineModal
       visible={Boolean(closeoutItem)}
@@ -654,6 +726,7 @@ export default function WorkOrderScreen() {
         </View>
         {invoiceScanner}
         {closeoutModal}
+        {partsRequestModal}
       </SafeAreaView>
     );
   }
@@ -671,6 +744,7 @@ export default function WorkOrderScreen() {
       </ScrollView>
       {invoiceScanner}
       {closeoutModal}
+      {partsRequestModal}
     </SafeAreaView>
   );
 }
