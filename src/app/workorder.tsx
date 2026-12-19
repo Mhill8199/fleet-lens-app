@@ -478,7 +478,7 @@ export default function WorkOrderScreen() {
           <Text style={styles.secondaryBtnText}>Quote / Billing Summary</Text>
         </TouchableOpacity>
       ) : null}
-      <TouchableOpacity onPress={() => router.push('/(tabs)/index')}>
+      <TouchableOpacity onPress={() => router.push('/(tabs)')}>
         <Text style={styles.backLink}>← Back to Triage</Text>
       </TouchableOpacity>
     </View>
