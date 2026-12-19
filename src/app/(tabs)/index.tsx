@@ -21,16 +21,17 @@ import {
   type HudSettings,
 } from '@/components/HudSettingsModal';
 import { lookupFault } from '@/data/demoFaults';
+import { advanceDiagnosis, completeDiagnosis } from '@/services/diagnosis';
 import {
   composeVehicleYmm,
   createBlankJob,
+  createLineItemId,
   vehicleLabelFor,
   loadHudSettings,
   loadJobStore,
   saveHudSettings,
   saveJobStore,
   type DiagnosticJob,
-  type LogEntry,
 } from '@/services/localJobs';
 import {
   DEFAULT_SCAN_SOURCE,
@@ -57,6 +58,7 @@ import {
   totalSecondsForJob,
   updateActiveEntryTags,
   type TimeEntry,
+  type WorkOrderLineItem,
 } from '@/services/timeTracker';
 import type { ParsedScanResult } from '@/utils/scanParser';
 
@@ -183,32 +185,54 @@ export default function FleetLensHome() {
     setScannerOpen(false);
   };
 
-  const handleSend = () => {
+  const applyDiagnosis = (techText: string, endNow = false) => {
     if (!activeJob) return;
-    const cleaned = prompt.trim();
-    if (!cleaned) return;
-
-    const userMsg: LogEntry = {
-      id: Date.now().toString(),
-      speaker: 'tech',
-      text: cleaned,
-    };
-
-    const reply: LogEntry = {
-      id: (Date.now() + 1).toString(),
-      speaker: 'ai',
-      text: 'Logged. Next test: measure Pin 1 to Pin 3 voltage at the differential pressure sensor connector with key ON, engine OFF.',
-    };
-
+    const result = endNow
+      ? completeDiagnosis(activeJob, techText)
+      : advanceDiagnosis(activeJob, techText);
     updateActiveJob({
-      logs: [...activeJob.logs, userMsg, reply],
-      hudState: {
-        step: 'Test Pin 1-3 voltage (KOEO)',
-        spec: 'Target: 4.75V - 5.25V DC',
-        next: 'Report voltage reading',
-      },
+      logs: result.logs,
+      hudState: result.hudState,
+      diagnosticStepIndex: result.diagnosticStepIndex,
+      diagnosisComplete: result.diagnosisComplete,
+      suggestedRepairTitle: result.suggestedRepairTitle,
     });
     setPrompt('');
+  };
+
+  const handleSend = () => {
+    const cleaned = prompt.trim();
+    if (!cleaned) return;
+    applyDiagnosis(cleaned);
+  };
+
+  const handleEndDiagnosis = () => {
+    applyDiagnosis(prompt.trim() || 'End diagnosis', true);
+  };
+
+  const handleCreateRepairLineItem = async () => {
+    if (!activeJob) return;
+    const title = activeJob.suggestedRepairTitle?.trim() || 'Repair line item';
+    const existing = activeJob.lineItems.find((item) => item.title === title);
+    const nextItem: WorkOrderLineItem = existing ?? {
+      id: createLineItemId(),
+      title,
+      status: 'open',
+      comments: [],
+      parts: [],
+    };
+    if (!existing) {
+      updateActiveJob({ lineItems: [...activeJob.lineItems, nextItem] });
+    }
+    const tracker = await jobOn({
+      jobId: activeJob.id,
+      jobLabel: jobLabelFor(activeJob),
+      lineItemId: nextItem.id,
+      lineItemLabel: nextItem.title,
+      laborStatus: 'repair',
+      timeType: 'billable',
+    });
+    applyTrackerState(tracker.entries, tracker.activeEntry);
   };
 
   const handleHudSettingsChange = (settings: HudSettings) => {
@@ -461,10 +485,31 @@ export default function FleetLensHome() {
         ))}
       </View>
 
+      <View style={styles.chipRow}>
+        <TouchableOpacity
+          style={styles.endDiagChip}
+          onPress={handleEndDiagnosis}
+          accessibilityRole="button"
+          accessibilityLabel="End Diagnosis"
+        >
+          <Text style={styles.endDiagChipText}>End Diagnosis</Text>
+        </TouchableOpacity>
+        {activeJob.diagnosisComplete ? (
+          <TouchableOpacity
+            style={styles.repairChip}
+            onPress={() => void handleCreateRepairLineItem()}
+            accessibilityRole="button"
+            accessibilityLabel="Create Repair Line Item"
+          >
+            <Text style={styles.repairChipText}>Create Repair Line Item</Text>
+          </TouchableOpacity>
+        ) : null}
+      </View>
+
       <View style={styles.inputRow}>
         <TextInput
           style={[styles.input, { flex: 1, marginBottom: 0 }]}
-          placeholder='Type reading or note (e.g. "Tubes are clear")'
+          placeholder='Type reading or note (e.g. "5volts")'
           placeholderTextColor="#6B7280"
           value={prompt}
           onChangeText={setPrompt}
@@ -875,4 +920,23 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
   },
   partsRequestBtnText: { color: '#6EE7B7', fontSize: 16, fontWeight: '800' },
+  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  endDiagChip: {
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: '#D4AF37',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    backgroundColor: '#16140C',
+  },
+  endDiagChipText: { color: '#D4AF37', fontSize: 13, fontWeight: '800' },
+  repairChip: {
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: '#34D399',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    backgroundColor: '#1A241E',
+  },
+  repairChipText: { color: '#6EE7B7', fontSize: 13, fontWeight: '800' },
 });

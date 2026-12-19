@@ -42,6 +42,9 @@ export type DiagnosticJob = {
   hudState: HudCardState;
   lineItems: WorkOrderLineItem[];
   invoiceParts: StagedInvoicePart[];
+  diagnosticStepIndex: number;
+  diagnosisComplete: boolean;
+  suggestedRepairTitle?: string;
   updatedAt: string;
 };
 
@@ -159,6 +162,12 @@ export function normalizeJob(job: Partial<DiagnosticJob> | undefined): Diagnosti
     hudState: job.hudState ?? blank.hudState,
     lineItems: normalizeLineItems(job.lineItems),
     invoiceParts: normalizeInvoiceParts(job.invoiceParts),
+    diagnosticStepIndex:
+      typeof job.diagnosticStepIndex === 'number' && Number.isFinite(job.diagnosticStepIndex)
+        ? Math.max(0, Math.floor(job.diagnosticStepIndex))
+        : 0,
+    diagnosisComplete: Boolean(job.diagnosisComplete),
+    suggestedRepairTitle: asString(job.suggestedRepairTitle).trim() || undefined,
     updatedAt: asString(job.updatedAt) || blank.updatedAt,
   };
 }
@@ -185,6 +194,8 @@ export function createDemoJob(): DiagnosticJob {
     hudState: { ...DEFAULT_HUD_CARD },
     lineItems: [],
     invoiceParts: [],
+    diagnosticStepIndex: 0,
+    diagnosisComplete: false,
     updatedAt: new Date().toISOString(),
   };
 }
@@ -215,6 +226,8 @@ export function createBlankJob(): DiagnosticJob {
     },
     lineItems: [],
     invoiceParts: [],
+    diagnosticStepIndex: 0,
+    diagnosisComplete: false,
     updatedAt: new Date().toISOString(),
   };
 }
