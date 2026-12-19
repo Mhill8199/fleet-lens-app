@@ -34,6 +34,11 @@ import {
 } from '@/services/localJobs';
 import { loadDriveMiles, type DriveMilesRecord } from '@/services/driveTime';
 import {
+  showsDriveTimer,
+  showsQuotesAndBilling,
+  usesIndependentPartsLabels,
+} from '@/services/workspaceMode';
+import {
   canCloseLineItem,
   createAllocationId,
   createStagedPartId,
@@ -460,16 +465,20 @@ export default function WorkOrderScreen() {
           <Text style={styles.sendBtnText}>Save</Text>
         </TouchableOpacity>
       </View>
-      <DriveTimeCard
-        jobId={activeJob.id}
-        activeEntry={activeEntry}
-        onStartDrive={() => void handleStartDrive()}
-        onStopDrive={() => void handleJobOff()}
-        onMilesChange={setDriveMiles}
-      />
-      <TouchableOpacity style={styles.secondaryBtn} onPress={() => setSummaryOpen(true)}>
-        <Text style={styles.secondaryBtnText}>Quote / Billing Summary</Text>
-      </TouchableOpacity>
+      {showsDriveTimer(hudSettings.workspaceMode) ? (
+        <DriveTimeCard
+          jobId={activeJob.id}
+          activeEntry={activeEntry}
+          onStartDrive={() => void handleStartDrive()}
+          onStopDrive={() => void handleJobOff()}
+          onMilesChange={setDriveMiles}
+        />
+      ) : null}
+      {showsQuotesAndBilling(hudSettings.workspaceMode) ? (
+        <TouchableOpacity style={styles.secondaryBtn} onPress={() => setSummaryOpen(true)}>
+          <Text style={styles.secondaryBtnText}>Quote / Billing Summary</Text>
+        </TouchableOpacity>
+      ) : null}
       <TouchableOpacity onPress={() => router.push('/(tabs)/index')}>
         <Text style={styles.backLink}>← Back to Triage</Text>
       </TouchableOpacity>
@@ -719,7 +728,7 @@ export default function WorkOrderScreen() {
     <PartsRequestModal
       visible={Boolean(partsPacket)}
       packet={partsPacket}
-      soloMode={hudSettings.workspaceMode === 'solo'}
+      soloMode={usesIndependentPartsLabels(hudSettings.workspaceMode)}
       onClose={() => setPartsPacket(null)}
       onSaved={(request, stoppedProgress) =>
         void handlePartsRequestSaved(request, stoppedProgress)

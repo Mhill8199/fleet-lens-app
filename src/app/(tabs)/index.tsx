@@ -54,6 +54,11 @@ import {
   type TechIdentity,
 } from '@/services/techIdentity';
 import { loadDriveMiles, type DriveMilesRecord } from '@/services/driveTime';
+import {
+  showsDriveTimer,
+  showsQuotesAndBilling,
+  usesIndependentPartsLabels,
+} from '@/services/workspaceMode';
 import type { TimeTagSelection } from '@/components/TimeTagSheet';
 import {
   formatDuration,
@@ -605,7 +610,9 @@ export default function FleetLensHome() {
       accessibilityLabel="Parts Request"
     >
       <Text style={styles.partsRequestBtnText}>
-        {hudSettings.workspaceMode === 'solo' ? 'Parts to Buy / Order' : 'Parts Request'}
+        {usesIndependentPartsLabels(hudSettings.workspaceMode)
+          ? 'Parts to Buy / Order'
+          : 'Parts Request'}
       </Text>
     </TouchableOpacity>
   );
@@ -614,7 +621,7 @@ export default function FleetLensHome() {
     <PartsRequestModal
       visible={Boolean(partsPacket)}
       packet={partsPacket}
-      soloMode={hudSettings.workspaceMode === 'solo'}
+      soloMode={usesIndependentPartsLabels(hudSettings.workspaceMode)}
       onClose={() => setPartsPacket(null)}
       onSaved={(request, stoppedProgress) =>
         void handlePartsRequestSaved(request, stoppedProgress)
@@ -712,7 +719,7 @@ export default function FleetLensHome() {
               </TouchableOpacity>
             </View>
             {hudCard}
-            {activeJob ? (
+            {activeJob && showsDriveTimer(hudSettings.workspaceMode) ? (
               <DriveTimeCard
                 jobId={activeJob.id}
                 activeEntry={activeEntry}
@@ -721,9 +728,11 @@ export default function FleetLensHome() {
                 onMilesChange={setDriveMiles}
               />
             ) : null}
-            <TouchableOpacity style={styles.scanBtn} onPress={() => setSummaryOpen(true)}>
-              <Text style={styles.scanBtnText}>Quote / Billing Summary</Text>
-            </TouchableOpacity>
+            {showsQuotesAndBilling(hudSettings.workspaceMode) ? (
+              <TouchableOpacity style={styles.scanBtn} onPress={() => setSummaryOpen(true)}>
+                <Text style={styles.scanBtnText}>Quote / Billing Summary</Text>
+              </TouchableOpacity>
+            ) : null}
             {mode === 'triage' ? partsRequestButton : null}
             {mode === 'triage' ? (
               triageNotesSection
@@ -816,16 +825,20 @@ export default function FleetLensHome() {
         </View>
 
         {hudCard}
-        <DriveTimeCard
-          jobId={activeJob.id}
-          activeEntry={activeEntry}
-          onStartDrive={() => void handleStartDrive()}
-          onStopDrive={() => void handleJobOff()}
-          onMilesChange={setDriveMiles}
-        />
-        <TouchableOpacity style={styles.scanBtn} onPress={() => setSummaryOpen(true)}>
-          <Text style={styles.scanBtnText}>Quote / Billing Summary</Text>
-        </TouchableOpacity>
+        {showsDriveTimer(hudSettings.workspaceMode) ? (
+          <DriveTimeCard
+            jobId={activeJob.id}
+            activeEntry={activeEntry}
+            onStartDrive={() => void handleStartDrive()}
+            onStopDrive={() => void handleJobOff()}
+            onMilesChange={setDriveMiles}
+          />
+        ) : null}
+        {showsQuotesAndBilling(hudSettings.workspaceMode) ? (
+          <TouchableOpacity style={styles.scanBtn} onPress={() => setSummaryOpen(true)}>
+            <Text style={styles.scanBtnText}>Quote / Billing Summary</Text>
+          </TouchableOpacity>
+        ) : null}
         {partsRequestButton}
         {openWorkOrderButton}
         {triageNotesSection}

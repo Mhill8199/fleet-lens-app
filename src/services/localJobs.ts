@@ -4,6 +4,7 @@ import {
   DEFAULT_HUD_SETTINGS,
   type HudSettings,
 } from '@/components/HudSettingsModal';
+import { normalizeWorkspaceMode } from '@/services/workspaceMode';
 import {
   normalizeAllocations,
   normalizeInvoiceParts,
@@ -265,12 +266,24 @@ export async function loadHudSettings(): Promise<HudSettings> {
   if (!raw) return { ...DEFAULT_HUD_SETTINGS };
 
   try {
-    return { ...DEFAULT_HUD_SETTINGS, ...(JSON.parse(raw) as Partial<HudSettings>) };
+    const parsed = JSON.parse(raw) as Partial<HudSettings> & {
+      workspaceMode?: unknown;
+    };
+    return {
+      ...DEFAULT_HUD_SETTINGS,
+      ...parsed,
+      workspaceMode: normalizeWorkspaceMode(parsed.workspaceMode),
+      carriesBulkFluids: Boolean(parsed.carriesBulkFluids),
+    };
   } catch {
     return { ...DEFAULT_HUD_SETTINGS };
   }
 }
 
 export async function saveHudSettings(settings: HudSettings): Promise<void> {
-  await AsyncStorage.setItem(HUD_SETTINGS_KEY, JSON.stringify(settings));
+  const next: HudSettings = {
+    ...settings,
+    workspaceMode: normalizeWorkspaceMode(settings.workspaceMode),
+  };
+  await AsyncStorage.setItem(HUD_SETTINGS_KEY, JSON.stringify(next));
 }

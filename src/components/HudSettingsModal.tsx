@@ -14,11 +14,17 @@ import {
   SCAN_SOURCE_OPTIONS,
   type ScanSource,
 } from '@/services/scanPreferences';
+import {
+  asksBulkFluidsQuestion,
+  DEFAULT_WORKSPACE_MODE,
+  normalizeWorkspaceMode,
+  type WorkspaceMode,
+} from '@/services/workspaceMode';
 
 export type HudDisplayMode = 'mono-green' | 'high-contrast-white';
 export type HudTextSize = 'standard' | 'large';
 export type HudAutoDimTimer = 'off' | '15s' | '30s' | '60s' | '2m';
-export type WorkspaceMode = 'solo' | 'fleet';
+export type { WorkspaceMode };
 
 export type HudSettings = {
   displayMode: HudDisplayMode;
@@ -28,6 +34,7 @@ export type HudSettings = {
   workspaceMode: WorkspaceMode;
   hourlyRate: number;
   travelRate: number;
+  carriesBulkFluids: boolean;
 };
 
 export const DEFAULT_HUD_SETTINGS: HudSettings = {
@@ -35,9 +42,10 @@ export const DEFAULT_HUD_SETTINGS: HudSettings = {
   textSize: 'standard',
   autoDimTimer: '30s',
   rokidRv101Connected: false,
-  workspaceMode: 'fleet',
+  workspaceMode: DEFAULT_WORKSPACE_MODE,
   hourlyRate: 145,
   travelRate: 85,
+  carriesBulkFluids: false,
 };
 
 export type HudSettingsModalProps = {
@@ -75,8 +83,43 @@ const AUTO_DIM_OPTIONS: { value: HudAutoDimTimer; label: string }[] = [
   { value: '2m', label: '2m' },
 ];
 
+const WORKSPACE_MODE_CARDS: {
+  value: WorkspaceMode;
+  title: string;
+  hint: string;
+}[] = [
+  {
+    value: 'fleet',
+    title: 'Fleet / Municipal',
+    hint: 'Syncs with desktop portal, PM compliance',
+  },
+  {
+    value: 'mobile',
+    title: 'Independent Mobile',
+    hint: 'Drive timer, quotes, fluids, rig compliance, CPA export',
+  },
+  {
+    value: 'auto_shop',
+    title: 'Independent Auto Shop',
+    hint: 'Quotes, MPI/photos, Rate Card, CPA export',
+  },
+  {
+    value: 'gearhead',
+    title: 'Gearhead / DIY Build',
+    hint: 'Voice build log, photos, part numbers & spend',
+  },
+];
+
 function mergeSettings(partial?: Partial<HudSettings>): HudSettings {
-  return { ...DEFAULT_HUD_SETTINGS, ...partial };
+  const merged = { ...DEFAULT_HUD_SETTINGS, ...partial };
+  return {
+    ...merged,
+    workspaceMode: normalizeWorkspaceMode(
+      (partial as { workspaceMode?: unknown } | undefined)?.workspaceMode ??
+        merged.workspaceMode,
+    ),
+    carriesBulkFluids: Boolean(merged.carriesBulkFluids),
+  };
 }
 
 export function HudSettingsModal({
@@ -179,36 +222,73 @@ function HudSettingsSheet({
 
             <View style={styles.card}>
               <Text style={styles.sectionLabel}>Workspace Mode</Text>
-              <View style={styles.segmentRow}>
-                {(
-                  [
-                    { value: 'solo', label: 'Solo / Independent' },
-                    { value: 'fleet', label: 'Fleet / Team' },
-                  ] as const
-                ).map((option) => {
+              <View style={styles.modeGrid}>
+                {WORKSPACE_MODE_CARDS.map((option) => {
                   const selected = settings.workspaceMode === option.value;
                   return (
                     <Pressable
                       key={option.value}
                       onPress={() => updateSettings({ workspaceMode: option.value })}
-                      style={[styles.segment, selected && styles.segmentSelected]}
+                      style={[styles.modeCard, selected && styles.modeCardSelected]}
+                      accessibilityRole="radio"
+                      accessibilityState={{ selected }}
+                      accessibilityLabel={option.title}
                     >
                       <Text
                         style={[
-                          styles.segmentLabel,
-                          selected && styles.segmentLabelSelected,
+                          styles.modeCardTitle,
+                          selected && styles.modeCardTitleSelected,
                         ]}
                       >
-                        {option.label}
+                        {option.title}
                       </Text>
+                      <Text style={styles.modeCardHint}>{option.hint}</Text>
                     </Pressable>
                   );
                 })}
               </View>
               <Text style={styles.sectionHint}>
-                Solo mode uses independent-tech labels and quote tools. Fleet mode
-                keeps shop workflow labels.
+                Pick the profile that matches how you work. Large cards stay easy
+                to tap with gloves on.
               </Text>
+              {asksBulkFluidsQuestion(settings.workspaceMode) ? (
+                <View style={styles.bulkFluidsBlock}>
+                  <Text style={styles.bulkFluidsQuestion}>
+                    Do you carry bulk oils & coolants on your truck?
+                  </Text>
+                  <View style={styles.segmentRow}>
+                    {(
+                      [
+                        { value: true, label: 'Yes' },
+                        { value: false, label: 'No' },
+                      ] as const
+                    ).map((option) => {
+                      const selected = settings.carriesBulkFluids === option.value;
+                      return (
+                        <Pressable
+                          key={option.label}
+                          onPress={() =>
+                            updateSettings({ carriesBulkFluids: option.value })
+                          }
+                          style={[
+                            styles.segment,
+                            selected && styles.segmentSelected,
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.segmentLabel,
+                              selected && styles.segmentLabelSelected,
+                            ]}
+                          >
+                            {option.label}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </View>
+              ) : null}
             </View>
 
             <View style={styles.card}>
@@ -581,6 +661,50 @@ const styles = StyleSheet.create({
   radioSelected: {
     borderColor: '#D4AF37',
     backgroundColor: '#D4AF37',
+  },
+  modeGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+  },
+  modeCard: {
+    width: '48%',
+    flexGrow: 1,
+    minHeight: 108,
+    backgroundColor: '#0B0F14',
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#374151',
+    padding: 14,
+    gap: 8,
+    justifyContent: 'center',
+  },
+  modeCardSelected: {
+    borderColor: '#D4AF37',
+    backgroundColor: '#16140C',
+  },
+  modeCardTitle: {
+    color: '#F3F4F6',
+    fontSize: 15,
+    fontWeight: '800',
+  },
+  modeCardTitleSelected: {
+    color: '#D4AF37',
+  },
+  modeCardHint: {
+    color: '#9CA3AF',
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  bulkFluidsBlock: {
+    gap: 10,
+    marginTop: 4,
+  },
+  bulkFluidsQuestion: {
+    color: '#F3F4F6',
+    fontSize: 15,
+    fontWeight: '700',
+    lineHeight: 20,
   },
   segmentRow: {
     flexDirection: 'row',

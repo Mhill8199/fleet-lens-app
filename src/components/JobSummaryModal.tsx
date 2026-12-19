@@ -15,6 +15,11 @@ import type { DiagnosticJob } from '@/services/localJobs';
 import { vehicleLabelFor } from '@/services/localJobs';
 import type { PartsRequest } from '@/services/partsRequisition';
 import {
+  showsDriveTimer,
+  showsQuotesAndBilling,
+  usesIndependentPartsLabels,
+} from '@/services/workspaceMode';
+import {
   elapsedSeconds,
   formatDuration,
   type TimeEntry,
@@ -66,7 +71,9 @@ export function buildJobSummaryText(input: {
   const travelBillable =
     hoursFromSeconds(travelSeconds) * input.settings.travelRate;
   const miles = input.driveMiles?.miles ?? 0;
-  const solo = input.settings.workspaceMode === 'solo';
+  const independentParts = usesIndependentPartsLabels(input.settings.workspaceMode);
+  const includeDrive = showsDriveTimer(input.settings.workspaceMode);
+  const includeBilling = showsQuotesAndBilling(input.settings.workspaceMode);
   const assignedParts = input.job.lineItems.flatMap((item) => item.parts ?? []);
   const partsLines = [
     ...assignedParts.map((part) => `${part.quantity} × ${part.description}`),
@@ -75,7 +82,7 @@ export function buildJobSummaryText(input: {
       .map((request) => `${request.quantity} × ${request.description}`),
   ];
 
-  return [
+  const lines = [
     `Fleet Lens Job Summary`,
     vehicleLabelFor(input.job),
     `VIN/ESN: ${input.job.esnVin || '—'}`,
@@ -83,19 +90,42 @@ export function buildJobSummaryText(input: {
     `Labor`,
     `Diagnostics: ${formatDuration(diagnostics)}`,
     `Repair: ${formatDuration(repair)}`,
-    `Billable labor: ${money(laborBillable)} @ ${money(input.settings.hourlyRate)}/hr`,
-    `Waiting on Parts (non-billable): ${formatDuration(waiting)}`,
+  ];
+
+  if (includeBilling) {
+    lines.push(
+      `Billable labor: ${money(laborBillable)} @ ${money(input.settings.hourlyRate)}/hr`,
+    );
+  }
+
+  lines.push(`Waiting on Parts (non-billable): ${formatDuration(waiting)}`);
+
+  if (includeDrive) {
+    lines.push(
+      '',
+      `Drive Time`,
+      `Travel: ${formatDuration(travelSeconds)}${input.driveMiles?.roundTrip ? ' (round trip ×2)' : ''}`,
+    );
+    if (includeBilling) {
+      lines.push(
+        `Travel billable: ${money(travelBillable)} @ ${money(input.settings.travelRate)}/hr`,
+      );
+    }
+    lines.push(miles ? `Miles: ${miles}` : 'Miles: —');
+  }
+
+  lines.push(
     '',
-    `Drive Time`,
-    `Travel: ${formatDuration(travelSeconds)}${input.driveMiles?.roundTrip ? ' (round trip ×2)' : ''}`,
-    `Travel billable: ${money(travelBillable)} @ ${money(input.settings.travelRate)}/hr`,
-    miles ? `Miles: ${miles}` : 'Miles: —',
-    '',
-    solo ? 'Parts to Buy / Order' : 'Parts',
+    independentParts ? 'Parts to Buy / Order' : 'Parts',
     partsLines.length ? partsLines.join('\n') : 'None',
-    '',
-    `Total: ${money(laborBillable + travelBillable)}`,
-  ].join('\n');
+  );
+
+  if (includeBilling) {
+    const total = includeDrive ? laborBillable + travelBillable : laborBillable;
+    lines.push('', `Total: ${money(total)}`);
+  }
+
+  return lines.join('\n');
 }
 
 export function JobSummaryModal({
