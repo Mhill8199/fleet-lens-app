@@ -18,12 +18,16 @@ import {
 export type HudDisplayMode = 'mono-green' | 'high-contrast-white';
 export type HudTextSize = 'standard' | 'large';
 export type HudAutoDimTimer = 'off' | '15s' | '30s' | '60s' | '2m';
+export type WorkspaceMode = 'solo' | 'fleet';
 
 export type HudSettings = {
   displayMode: HudDisplayMode;
   textSize: HudTextSize;
   autoDimTimer: HudAutoDimTimer;
   rokidRv101Connected: boolean;
+  workspaceMode: WorkspaceMode;
+  hourlyRate: number;
+  travelRate: number;
 };
 
 export const DEFAULT_HUD_SETTINGS: HudSettings = {
@@ -31,6 +35,9 @@ export const DEFAULT_HUD_SETTINGS: HudSettings = {
   textSize: 'standard',
   autoDimTimer: '30s',
   rokidRv101Connected: false,
+  workspaceMode: 'fleet',
+  hourlyRate: 145,
+  travelRate: 85,
 };
 
 export type HudSettingsModalProps = {
@@ -169,6 +176,40 @@ function HudSettingsSheet({
               choose which scan source Fleet Lens uses for VIN plates and work
               orders.
             </Text>
+
+            <View style={styles.card}>
+              <Text style={styles.sectionLabel}>Workspace Mode</Text>
+              <View style={styles.segmentRow}>
+                {(
+                  [
+                    { value: 'solo', label: 'Solo / Independent' },
+                    { value: 'fleet', label: 'Fleet / Team' },
+                  ] as const
+                ).map((option) => {
+                  const selected = settings.workspaceMode === option.value;
+                  return (
+                    <Pressable
+                      key={option.value}
+                      onPress={() => updateSettings({ workspaceMode: option.value })}
+                      style={[styles.segment, selected && styles.segmentSelected]}
+                    >
+                      <Text
+                        style={[
+                          styles.segmentLabel,
+                          selected && styles.segmentLabelSelected,
+                        ]}
+                      >
+                        {option.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+              <Text style={styles.sectionHint}>
+                Solo mode uses independent-tech labels and quote tools. Fleet mode
+                keeps shop workflow labels.
+              </Text>
+            </View>
 
             <View style={styles.card}>
               <Text style={styles.sectionLabel}>Scan Source</Text>

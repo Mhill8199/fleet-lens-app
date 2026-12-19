@@ -14,17 +14,25 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { ActiveTimerBanner } from '@/components/ActiveTimerBanner';
 import { CameraScannerModal } from '@/components/CameraScannerModal';
 import { CloseoutLineModal } from '@/components/CloseoutLineModal';
+import { DriveTimeCard } from '@/components/DriveTimeCard';
+import {
+  DEFAULT_HUD_SETTINGS,
+  type HudSettings,
+} from '@/components/HudSettingsModal';
+import { JobSummaryModal } from '@/components/JobSummaryModal';
 import { PartsRequestModal } from '@/components/PartsRequestModal';
 import { PartsRequestNeededModal } from '@/components/PartsRequestNeededModal';
 import type { TimeTagSelection } from '@/components/TimeTagSheet';
 import { useResponsive } from '@/hooks/useResponsive';
 import {
   createLineItemId,
+  loadHudSettings,
   loadJobStore,
   saveJobStore,
   vehicleLabelFor,
   type DiagnosticJob,
 } from '@/services/localJobs';
+import { loadDriveMiles, type DriveMilesRecord } from '@/services/driveTime';
 import {
   canCloseLineItem,
   createAllocationId,
@@ -93,6 +101,9 @@ export default function WorkOrderScreen() {
   const [partsRequests, setPartsRequests] = useState<PartsRequest[]>([]);
   const [partsPacket, setPartsPacket] = useState<RequisitionPacket | null>(null);
   const [pendingLineItem, setPendingLineItem] = useState<WorkOrderLineItem | null>(null);
+  const [hudSettings, setHudSettings] = useState<HudSettings>(DEFAULT_HUD_SETTINGS);
+  const [summaryOpen, setSummaryOpen] = useState(false);
+  const [driveMiles, setDriveMiles] = useState<DriveMilesRecord | null>(null);
 
   const activeJob = useMemo(
     () => jobs.find((job) => job.id === activeJobId) ?? jobs[0],
@@ -100,13 +111,17 @@ export default function WorkOrderScreen() {
   );
 
   const hydrate = useCallback(async () => {
-    const [store, tracker, identity, preferredScanSource, requests] = await Promise.all([
-      loadJobStore(),
-      loadTimeTrackerState(),
-      loadTechIdentity(),
-      loadScanSource(),
-      listPartsRequests(),
-    ]);
+    const [store, tracker, identity, preferredScanSource, requests, settings] =
+      await Promise.all([
+        loadJobStore(),
+        loadTimeTrackerState(),
+        loadTechIdentity(),
+        loadScanSource(),
+        listPartsRequests(),
+        loadHudSettings(),
+      ]);
+    setHudSettings(settings);
+    setDriveMiles(await loadDriveMiles(store.activeJobId));
     setPartsRequests(requests);
     setScanSource(preferredScanSource);
     setJobs(store.jobs);
@@ -148,6 +163,17 @@ export default function WorkOrderScreen() {
     setTimeEntries(entries);
     setActiveEntry(nextActive);
     setNowMs(Date.now());
+  };
+
+  const handleStartDrive = async () => {
+    if (!activeJob) return;
+    const tracker = await jobOn({
+      jobId: activeJob.id,
+      jobLabel: jobLabelFor(activeJob),
+      laborStatus: 'travel',
+      timeType: 'travel',
+    });
+    applyTrackerState(tracker.entries, tracker.activeEntry);
   };
 
   const handleJobOff = async () => {
@@ -434,6 +460,16 @@ export default function WorkOrderScreen() {
           <Text style={styles.sendBtnText}>Save</Text>
         </TouchableOpacity>
       </View>
+      <DriveTimeCard
+        jobId={activeJob.id}
+        activeEntry={activeEntry}
+        onStartDrive={() => void handleStartDrive()}
+        onStopDrive={() => void handleJobOff()}
+        onMilesChange={setDriveMiles}
+      />
+      <TouchableOpacity style={styles.secondaryBtn} onPress={() => setSummaryOpen(true)}>
+        <Text style={styles.secondaryBtnText}>Quote / Billing Summary</Text>
+      </TouchableOpacity>
       <TouchableOpacity onPress={() => router.push('/(tabs)/index')}>
         <Text style={styles.backLink}>← Back to Triage</Text>
       </TouchableOpacity>
@@ -683,6 +719,7 @@ export default function WorkOrderScreen() {
     <PartsRequestModal
       visible={Boolean(partsPacket)}
       packet={partsPacket}
+      soloMode={hudSettings.workspaceMode === 'solo'}
       onClose={() => setPartsPacket(null)}
       onSaved={(request, stoppedProgress) =>
         void handlePartsRequestSaved(request, stoppedProgress)
@@ -749,6 +786,15 @@ export default function WorkOrderScreen() {
         {closeoutModal}
         {partsRequestModal}
         {partsNeededModal}
+        <JobSummaryModal
+          visible={summaryOpen}
+          job={activeJob}
+          entries={timeEntries}
+          requests={partsRequests}
+          settings={hudSettings}
+          driveMiles={driveMiles}
+          onClose={() => setSummaryOpen(false)}
+        />
       </SafeAreaView>
     );
   }
@@ -768,6 +814,15 @@ export default function WorkOrderScreen() {
       {closeoutModal}
       {partsRequestModal}
       {partsNeededModal}
+      <JobSummaryModal
+        visible={summaryOpen}
+        job={activeJob}
+        entries={timeEntries}
+        requests={partsRequests}
+        settings={hudSettings}
+        driveMiles={driveMiles}
+        onClose={() => setSummaryOpen(false)}
+      />
     </SafeAreaView>
   );
 }

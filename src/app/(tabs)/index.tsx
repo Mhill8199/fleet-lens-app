@@ -16,6 +16,8 @@ import { CameraScannerModal } from '@/components/CameraScannerModal';
 import { HudPreviewCard } from '@/components/HudPreviewCard';
 import { PartsRequestModal } from '@/components/PartsRequestModal';
 import { PartsRequestNeededModal } from '@/components/PartsRequestNeededModal';
+import { DriveTimeCard } from '@/components/DriveTimeCard';
+import { JobSummaryModal } from '@/components/JobSummaryModal';
 import {
   DEFAULT_HUD_SETTINGS,
   HudSettingsModal,
@@ -42,6 +44,7 @@ import {
 } from '@/services/scanPreferences';
 import {
   buildRequisitionPacket,
+  listPartsRequests,
   type PartsRequest,
   type RequisitionPacket,
 } from '@/services/partsRequisition';
@@ -50,6 +53,7 @@ import {
   loadTechIdentity,
   type TechIdentity,
 } from '@/services/techIdentity';
+import { loadDriveMiles, type DriveMilesRecord } from '@/services/driveTime';
 import type { TimeTagSelection } from '@/components/TimeTagSheet';
 import {
   formatDuration,
@@ -85,6 +89,9 @@ export default function FleetLensHome() {
   const [partsPacket, setPartsPacket] = useState<RequisitionPacket | null>(null);
   const [pendingLineItem, setPendingLineItem] = useState<WorkOrderLineItem | null>(null);
   const [lineItemDraft, setLineItemDraft] = useState('');
+  const [summaryOpen, setSummaryOpen] = useState(false);
+  const [driveMiles, setDriveMiles] = useState<DriveMilesRecord | null>(null);
+  const [listedRequests, setListedRequests] = useState<PartsRequest[]>([]);
 
   const activeJob = useMemo(
     () => jobs.find((job) => job.id === activeJobId) ?? jobs[0],
@@ -96,13 +103,18 @@ export default function FleetLensHome() {
     : undefined;
 
   const hydrate = useCallback(async () => {
-    const [store, settings, tracker, preferredScanSource, identity] = await Promise.all([
-      loadJobStore(),
-      loadHudSettings(),
-      loadTimeTrackerState(),
-      loadScanSource(),
-      loadTechIdentity(),
-    ]);
+    const [store, settings, tracker, preferredScanSource, identity, requests] =
+      await Promise.all([
+        loadJobStore(),
+        loadHudSettings(),
+        loadTimeTrackerState(),
+        loadScanSource(),
+        loadTechIdentity(),
+        listPartsRequests(),
+      ]);
+    setListedRequests(requests);
+    const miles = await loadDriveMiles(store.activeJobId);
+    setDriveMiles(miles);
     setTechIdentity(identity);
     setJobs(store.jobs);
     setActiveJobId(store.activeJobId);
@@ -241,6 +253,17 @@ export default function FleetLensHome() {
     addLineItemAndPrompt(lineItemDraft);
   };
 
+  const handleStartDrive = async () => {
+    if (!activeJob) return;
+    const tracker = await jobOn({
+      jobId: activeJob.id,
+      jobLabel: jobLabelFor(activeJob),
+      laborStatus: 'travel',
+      timeType: 'travel',
+    });
+    applyTrackerState(tracker.entries, tracker.activeEntry);
+  };
+
   const handleJobOnPending = async (item: WorkOrderLineItem) => {
     if (!activeJob) return;
     const tracker = await jobOn({
@@ -300,6 +323,7 @@ export default function FleetLensHome() {
     request: PartsRequest,
     stoppedProgress: boolean,
   ) => {
+    setListedRequests((prev) => [request, ...prev.filter((item) => item.id !== request.id)]);
     setPartsPacket(null);
     if (!stoppedProgress || !activeEntry || !activeJob) return;
     const matchesJob = activeEntry.jobId === activeJob.id;
@@ -580,7 +604,9 @@ export default function FleetLensHome() {
       accessibilityRole="button"
       accessibilityLabel="Parts Request"
     >
-      <Text style={styles.partsRequestBtnText}>Parts Request</Text>
+      <Text style={styles.partsRequestBtnText}>
+        {hudSettings.workspaceMode === 'solo' ? 'Parts to Buy / Order' : 'Parts Request'}
+      </Text>
     </TouchableOpacity>
   );
 
@@ -588,6 +614,7 @@ export default function FleetLensHome() {
     <PartsRequestModal
       visible={Boolean(partsPacket)}
       packet={partsPacket}
+      soloMode={hudSettings.workspaceMode === 'solo'}
       onClose={() => setPartsPacket(null)}
       onSaved={(request, stoppedProgress) =>
         void handlePartsRequestSaved(request, stoppedProgress)
@@ -685,6 +712,18 @@ export default function FleetLensHome() {
               </TouchableOpacity>
             </View>
             {hudCard}
+            {activeJob ? (
+              <DriveTimeCard
+                jobId={activeJob.id}
+                activeEntry={activeEntry}
+                onStartDrive={() => void handleStartDrive()}
+                onStopDrive={() => void handleJobOff()}
+                onMilesChange={setDriveMiles}
+              />
+            ) : null}
+            <TouchableOpacity style={styles.scanBtn} onPress={() => setSummaryOpen(true)}>
+              <Text style={styles.scanBtnText}>Quote / Billing Summary</Text>
+            </TouchableOpacity>
             {mode === 'triage' ? partsRequestButton : null}
             {mode === 'triage' ? (
               triageNotesSection
@@ -699,6 +738,15 @@ export default function FleetLensHome() {
         {settingsModal}
         {partsRequestModal}
         {partsNeededModal}
+        <JobSummaryModal
+          visible={summaryOpen}
+          job={activeJob}
+          entries={timeEntries}
+          requests={listedRequests}
+          settings={hudSettings}
+          driveMiles={driveMiles}
+          onClose={() => setSummaryOpen(false)}
+        />
       </SafeAreaView>
     );
   }
@@ -768,6 +816,16 @@ export default function FleetLensHome() {
         </View>
 
         {hudCard}
+        <DriveTimeCard
+          jobId={activeJob.id}
+          activeEntry={activeEntry}
+          onStartDrive={() => void handleStartDrive()}
+          onStopDrive={() => void handleJobOff()}
+          onMilesChange={setDriveMiles}
+        />
+        <TouchableOpacity style={styles.scanBtn} onPress={() => setSummaryOpen(true)}>
+          <Text style={styles.scanBtnText}>Quote / Billing Summary</Text>
+        </TouchableOpacity>
         {partsRequestButton}
         {openWorkOrderButton}
         {triageNotesSection}
@@ -775,6 +833,15 @@ export default function FleetLensHome() {
       {settingsModal}
       {partsRequestModal}
       {partsNeededModal}
+      <JobSummaryModal
+        visible={summaryOpen}
+        job={activeJob}
+        entries={timeEntries}
+        requests={listedRequests}
+        settings={hudSettings}
+        driveMiles={driveMiles}
+        onClose={() => setSummaryOpen(false)}
+      />
     </SafeAreaView>
   );
 }

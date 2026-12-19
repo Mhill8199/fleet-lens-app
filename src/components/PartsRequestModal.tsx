@@ -20,6 +20,7 @@ import {
 export type PartsRequestModalProps = {
   visible: boolean;
   packet: RequisitionPacket | null;
+  soloMode?: boolean;
   onClose: () => void;
   onSaved: (request: PartsRequest, stoppedProgress: boolean) => void;
 };
@@ -27,13 +28,19 @@ export type PartsRequestModalProps = {
 export function PartsRequestModal({
   visible,
   packet,
+  soloMode = false,
   onClose,
   onSaved,
 }: PartsRequestModalProps) {
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       {visible && packet ? (
-        <PartsRequestSheet packet={packet} onClose={onClose} onSaved={onSaved} />
+        <PartsRequestSheet
+          packet={packet}
+          soloMode={soloMode}
+          onClose={onClose}
+          onSaved={onSaved}
+        />
       ) : null}
     </Modal>
   );
@@ -41,10 +48,12 @@ export function PartsRequestModal({
 
 function PartsRequestSheet({
   packet,
+  soloMode,
   onClose,
   onSaved,
 }: {
   packet: RequisitionPacket;
+  soloMode: boolean;
   onClose: () => void;
   onSaved: (request: PartsRequest, stoppedProgress: boolean) => void;
 }) {
@@ -96,7 +105,9 @@ function PartsRequestSheet({
         <View style={styles.header}>
           <View>
             <Text style={styles.brand}>SOLIS NOIR • FLEET LENS</Text>
-            <Text style={styles.title}>Parts Request</Text>
+            <Text style={styles.title}>
+              {soloMode ? 'Parts to Buy / Order' : 'Parts Request'}
+            </Text>
           </View>
           <Pressable onPress={onClose}>
             <Text style={styles.closeLink}>Close</Text>
@@ -122,7 +133,9 @@ function PartsRequestSheet({
 
           {savedRequest ? (
             <View style={styles.card}>
-              <Text style={styles.savedTitle}>Parts Request Saved</Text>
+              <Text style={styles.savedTitle}>
+                {soloMode ? 'Saved to Parts List' : 'Parts Request Saved'}
+              </Text>
               <Text style={styles.hint}>
                 Have these parts stopped progress on this line item?
               </Text>
@@ -200,7 +213,9 @@ function PartsRequestSheet({
               </Pressable>
               {error ? <Text style={styles.error}>{error}</Text> : null}
               <Pressable style={styles.primaryBtn} onPress={() => void handleSend()}>
-                <Text style={styles.primaryBtnText}>Send Parts Request</Text>
+                <Text style={styles.primaryBtnText}>
+                  {soloMode ? 'Parts to Buy / Order' : 'Send Parts Request'}
+                </Text>
               </Pressable>
             </View>
           )}

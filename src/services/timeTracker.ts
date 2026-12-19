@@ -8,7 +8,8 @@ export type LaborStatus =
   | 'waiting_parts'
   | 'waiting_approval'
   | 'road_test_regen'
-  | 'shop_indirect';
+  | 'shop_indirect'
+  | 'travel';
 
 export type SystemTag =
   | 'aftertreatment'
@@ -28,6 +29,7 @@ export const LABOR_STATUSES: LaborStatus[] = [
   'waiting_approval',
   'road_test_regen',
   'shop_indirect',
+  'travel',
 ];
 
 export const SYSTEM_TAGS: SystemTag[] = [
@@ -49,6 +51,7 @@ export const LABOR_STATUS_LABELS: Record<LaborStatus, string> = {
   waiting_approval: 'Waiting Approval',
   road_test_regen: 'Road Test / Regen',
   shop_indirect: 'Shop Indirect',
+  travel: 'Drive Time',
 };
 
 export const SYSTEM_TAG_LABELS: Record<SystemTag, string> = {

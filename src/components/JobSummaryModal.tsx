@@ -1,0 +1,192 @@
+import React, { useMemo } from 'react';
+import {
+  Modal,
+  Pressable,
+  ScrollView,
+  Share,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+
+import type { HudSettings } from '@/components/HudSettingsModal';
+import type { DriveMilesRecord } from '@/services/driveTime';
+import type { DiagnosticJob } from '@/services/localJobs';
+import { vehicleLabelFor } from '@/services/localJobs';
+import type { PartsRequest } from '@/services/partsRequisition';
+import {
+  elapsedSeconds,
+  formatDuration,
+  type TimeEntry,
+} from '@/services/timeTracker';
+
+export type JobSummaryModalProps = {
+  visible: boolean;
+  job: DiagnosticJob | null;
+  entries: TimeEntry[];
+  requests: PartsRequest[];
+  settings: HudSettings;
+  driveMiles: DriveMilesRecord | null;
+  onClose: () => void;
+};
+
+function hoursFromSeconds(seconds: number): number {
+  return seconds / 3600;
+}
+
+function money(value: number): string {
+  return `$${value.toFixed(2)}`;
+}
+
+export function buildJobSummaryText(input: {
+  job: DiagnosticJob;
+  entries: TimeEntry[];
+  requests: PartsRequest[];
+  settings: HudSettings;
+  driveMiles: DriveMilesRecord | null;
+  nowMs?: number;
+}): string {
+  const nowMs = input.nowMs ?? Date.now();
+  const jobEntries = input.entries.filter((entry) => entry.jobId === input.job.id);
+  const diagnostics = jobEntries
+    .filter((entry) => (entry.laborStatus ?? 'repair') === 'diagnostics')
+    .reduce((sum, entry) => sum + elapsedSeconds(entry, nowMs), 0);
+  const repair = jobEntries
+    .filter((entry) => (entry.laborStatus ?? 'repair') === 'repair')
+    .reduce((sum, entry) => sum + elapsedSeconds(entry, nowMs), 0);
+  const waiting = jobEntries
+    .filter((entry) => entry.laborStatus === 'waiting_parts')
+    .reduce((sum, entry) => sum + elapsedSeconds(entry, nowMs), 0);
+  const travel = jobEntries
+    .filter((entry) => entry.laborStatus === 'travel')
+    .reduce((sum, entry) => sum + elapsedSeconds(entry, nowMs), 0);
+  const travelSeconds = input.driveMiles?.roundTrip ? travel * 2 : travel;
+  const laborBillable =
+    hoursFromSeconds(diagnostics + repair) * input.settings.hourlyRate;
+  const travelBillable =
+    hoursFromSeconds(travelSeconds) * input.settings.travelRate;
+  const miles = input.driveMiles?.miles ?? 0;
+  const solo = input.settings.workspaceMode === 'solo';
+  const assignedParts = input.job.lineItems.flatMap((item) => item.parts ?? []);
+  const partsLines = [
+    ...assignedParts.map((part) => `${part.quantity} × ${part.description}`),
+    ...input.requests
+      .filter((request) => request.jobId === input.job.id)
+      .map((request) => `${request.quantity} × ${request.description}`),
+  ];
+
+  return [
+    `Fleet Lens Job Summary`,
+    vehicleLabelFor(input.job),
+    `VIN/ESN: ${input.job.esnVin || '—'}`,
+    '',
+    `Labor`,
+    `Diagnostics: ${formatDuration(diagnostics)}`,
+    `Repair: ${formatDuration(repair)}`,
+    `Billable labor: ${money(laborBillable)} @ ${money(input.settings.hourlyRate)}/hr`,
+    `Waiting on Parts (non-billable): ${formatDuration(waiting)}`,
+    '',
+    `Drive Time`,
+    `Travel: ${formatDuration(travelSeconds)}${input.driveMiles?.roundTrip ? ' (round trip ×2)' : ''}`,
+    `Travel billable: ${money(travelBillable)} @ ${money(input.settings.travelRate)}/hr`,
+    miles ? `Miles: ${miles}` : 'Miles: —',
+    '',
+    solo ? 'Parts to Buy / Order' : 'Parts',
+    partsLines.length ? partsLines.join('\n') : 'None',
+    '',
+    `Total: ${money(laborBillable + travelBillable)}`,
+  ].join('\n');
+}
+
+export function JobSummaryModal({
+  visible,
+  job,
+  entries,
+  requests,
+  settings,
+  driveMiles,
+  onClose,
+}: JobSummaryModalProps) {
+  const summary = useMemo(() => {
+    if (!job) return '';
+    return buildJobSummaryText({ job, entries, requests, settings, driveMiles });
+  }, [job, entries, requests, settings, driveMiles]);
+
+  const handleShare = async () => {
+    if (!summary) return;
+    await Share.share({ message: summary, title: 'Job Summary' });
+  };
+
+  return (
+    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
+      {visible && job ? (
+        <View style={styles.backdrop}>
+          <Pressable style={styles.backdropHit} onPress={onClose} />
+          <View style={styles.sheet}>
+            <View style={styles.handle} />
+            <View style={styles.header}>
+              <View>
+                <Text style={styles.brand}>SOLIS NOIR • FLEET LENS</Text>
+                <Text style={styles.title}>Quote / Billing Summary</Text>
+              </View>
+              <Pressable onPress={onClose}>
+                <Text style={styles.closeLink}>Close</Text>
+              </Pressable>
+            </View>
+            <ScrollView contentContainerStyle={styles.scroll}>
+              <Text style={styles.body}>{summary}</Text>
+              <Pressable style={styles.primaryBtn} onPress={() => void handleShare()}>
+                <Text style={styles.primaryBtnText}>Copy / Share Summary</Text>
+              </Pressable>
+            </ScrollView>
+          </View>
+        </View>
+      ) : null}
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  backdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(4, 6, 8, 0.72)',
+    justifyContent: 'flex-end',
+  },
+  backdropHit: { flex: 1 },
+  sheet: {
+    backgroundColor: '#0B0F14',
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    borderWidth: 1,
+    borderColor: '#1F2937',
+    maxHeight: '92%',
+    paddingBottom: 20,
+  },
+  handle: {
+    alignSelf: 'center',
+    width: 42,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: '#374151',
+    marginTop: 10,
+    marginBottom: 8,
+  },
+  header: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingHorizontal: 20,
+    paddingBottom: 8,
+  },
+  brand: { color: '#D4AF37', fontSize: 11, fontWeight: '700', letterSpacing: 1.5 },
+  title: { color: '#F9FAFB', fontSize: 22, fontWeight: '800', marginTop: 4 },
+  closeLink: { color: '#D4AF37', fontSize: 15, fontWeight: '700', marginTop: 10 },
+  scroll: { paddingHorizontal: 20, paddingBottom: 16, gap: 12 },
+  body: { color: '#F3F4F6', fontSize: 14, lineHeight: 22 },
+  primaryBtn: {
+    backgroundColor: '#D4AF37',
+    borderRadius: 12,
+    paddingVertical: 14,
+    alignItems: 'center',
+  },
+  primaryBtnText: { color: '#0B0F14', fontSize: 16, fontWeight: '800' },
+});
