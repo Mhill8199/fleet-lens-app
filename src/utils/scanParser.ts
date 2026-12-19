@@ -1,4 +1,11 @@
-export type ScanMode = 'vin' | 'work_order';
+export type ScanMode = 'vin' | 'work_order' | 'parts_invoice';
+
+export type ParsedInvoicePart = {
+  description: string;
+  partNumber?: string;
+  quantity: number;
+  unitCost?: number;
+};
 
 export type ParsedScanResult = {
   year?: string;
@@ -7,6 +14,9 @@ export type ParsedScanResult = {
   vin?: string;
   mileage?: string;
   complaint?: string;
+  vendor?: string;
+  invoiceNumber?: string;
+  invoiceParts?: ParsedInvoicePart[];
   rawText: string;
 };
 
@@ -40,6 +50,22 @@ COMPLAINT: Check engine lamp on. Loss of power on grade. DPF regen will not comp
 CONCERN: Driver reports frequent parked regens and a sulfur smell after shutdown.
 
 TECH NOTES: SPN 3251 FMI 0`;
+
+export const SAMPLE_VENDOR_INVOICE_SCAN_TEXT = `FLEETPRIDE TRUCK PARTS
+INVOICE #: INV-908441
+DATE: 12/19/2026
+CUSTOMER: SOLIS NOIR FLEET SERVICES
+PO / WO: WO-44821
+
+QTY  PART NUMBER     DESCRIPTION                      UNIT
+1    4358814         DPF DIFFERENTIAL PRESSURE SENSOR  186.40
+2    4928594         SENSOR TUBE KIT                  42.15
+1    5417891         DOSER GASKET                     18.90
+CORE  4358814        DPF SENSOR CORE CHARGE           75.00
+
+SUBTOTAL  364.60
+TAX         29.17
+TOTAL      393.77`;
 
 const VIN_CHAR = 'A-HJ-NPR-Z0-9';
 const VIN_PATTERN = new RegExp(`\\b[${VIN_CHAR}]{17}\\b`, 'i');
@@ -190,7 +216,58 @@ function extractComplaint(text: string): string | undefined {
   return [...new Set(chunks)].join(' ');
 }
 
+function extractVendor(text: string): string | undefined {
+  const labeled = text.match(/\b(?:VENDOR|SUPPLIER|SOLD\s*BY)\s*[:#-]\s*(.+)/i);
+  if (labeled?.[1]) return labeled[1].split('\n')[0]?.trim();
+  const firstLine = text.split('\n')[0]?.trim();
+  return firstLine || undefined;
+}
+
+function extractInvoiceNumber(text: string): string | undefined {
+  const match = text.match(
+    /\b(?:INVOICE|INV)\s*(?:#|NO\.?|NUMBER)?\s*[:#-]?\s*([A-Z0-9-]{4,})/i,
+  );
+  return match?.[1];
+}
+
+function parseInvoiceLines(text: string): ParsedInvoicePart[] {
+  const parts: ParsedInvoicePart[] = [];
+  const linePattern =
+    /^\s*(?:CORE\s+)?(\d+)\s+([A-Z0-9-]{4,})\s+(.+?)\s+(\d+\.\d{2})\s*$/gim;
+
+  for (const match of text.matchAll(linePattern)) {
+    const quantity = Number(match[1]);
+    const partNumber = match[2];
+    const description = match[3]?.replace(/\s+/g, ' ').trim();
+    const unitCost = Number(match[4]);
+    if (!description || !Number.isFinite(quantity)) continue;
+    parts.push({
+      description,
+      partNumber,
+      quantity: Math.max(1, quantity),
+      ...(Number.isFinite(unitCost) ? { unitCost } : {}),
+    });
+  }
+
+  return parts;
+}
+
+export function parseInvoiceScanText(text: string): ParsedScanResult {
+  const rawText = normalizeText(text);
+  const invoiceParts = parseInvoiceLines(rawText);
+  return {
+    rawText,
+    vendor: extractVendor(rawText),
+    invoiceNumber: extractInvoiceNumber(rawText),
+    invoiceParts,
+  };
+}
+
 export function parseScanText(text: string, mode: ScanMode): ParsedScanResult {
+  if (mode === 'parts_invoice') {
+    return parseInvoiceScanText(text);
+  }
+
   const rawText = normalizeText(text);
   const vin = extractVin(rawText);
   const year = extractYear(rawText);

@@ -21,6 +21,7 @@ import {
 } from '@/services/scanPreferences';
 import {
   parseScanText,
+  SAMPLE_VENDOR_INVOICE_SCAN_TEXT,
   SAMPLE_VIN_SCAN_TEXT,
   SAMPLE_WORK_ORDER_SCAN_TEXT,
   type ParsedScanResult,
@@ -38,7 +39,9 @@ export type CameraScannerModalProps = {
 const EMPTY_RESULT: ParsedScanResult = { rawText: '' };
 
 function sampleTextFor(mode: ScanMode): string {
-  return mode === 'vin' ? SAMPLE_VIN_SCAN_TEXT : SAMPLE_WORK_ORDER_SCAN_TEXT;
+  if (mode === 'vin') return SAMPLE_VIN_SCAN_TEXT;
+  if (mode === 'parts_invoice') return SAMPLE_VENDOR_INVOICE_SCAN_TEXT;
+  return SAMPLE_WORK_ORDER_SCAN_TEXT;
 }
 
 function statusForSource(source: ScanSource): string {
@@ -46,9 +49,9 @@ function statusForSource(source: ScanSource): string {
     return 'Toolbox Mode is waiting for a glasses capture.';
   }
   if (source === 'photo_import') {
-    return 'Pick an existing photo of the VIN plate or work order.';
+    return 'Pick an existing photo of the VIN plate, work order, or parts invoice.';
   }
-  return 'Align the VIN plate or work order inside the reticle.';
+  return 'Align the VIN plate, work order, or parts invoice inside the reticle.';
 }
 
 export function CameraScannerModal({
@@ -143,7 +146,9 @@ function CameraScannerSheet({
     const confirmation =
       mode === 'vin'
         ? 'Glasses audio: VIN capture received. Plate text parsed for review.'
-        : 'Glasses audio: Work order capture received. Ticket text parsed for review.';
+        : mode === 'parts_invoice'
+          ? 'Glasses audio: Parts invoice capture received. Vendor lines parsed for review.'
+          : 'Glasses audio: Work order capture received. Ticket text parsed for review.';
     setAudioConfirmation(confirmation);
     setStatusMessage(
       'Simulated glasses capture complete. Edit any field before applying.',
@@ -272,7 +277,7 @@ function CameraScannerSheet({
       <View style={styles.header}>
         <View>
           <Text style={styles.brand}>SOLIS NOIR • FLEET LENS</Text>
-          <Text style={styles.title}>Scan VIN / Work Order</Text>
+          <Text style={styles.title}>Scan VIN / Work Order / Invoice</Text>
         </View>
         <Pressable
           onPress={onClose}
@@ -319,6 +324,11 @@ function CameraScannerSheet({
           label="Work Order"
           selected={mode === 'work_order'}
           onPress={() => handleModeChange('work_order')}
+        />
+        <ModeChip
+          label="Parts Invoice"
+          selected={mode === 'parts_invoice'}
+          onPress={() => handleModeChange('parts_invoice')}
         />
         {isPhoneCamera ? (
           <Pressable
@@ -537,6 +547,34 @@ function CameraScannerSheet({
               onChangeText={(value) => updateField('complaint', value)}
               multiline
             />
+          </>
+        ) : null}
+        {mode === 'parts_invoice' ? (
+          <>
+            <Field
+              label="Vendor"
+              value={review.vendor ?? ''}
+              onChangeText={(value) => updateField('vendor', value)}
+            />
+            <Field
+              label="Invoice Number"
+              value={review.invoiceNumber ?? ''}
+              onChangeText={(value) => updateField('invoiceNumber', value)}
+            />
+            <Text style={styles.label}>Staged invoice parts</Text>
+            {(review.invoiceParts ?? []).length === 0 ? (
+              <Text style={styles.statusInline}>
+                Parse invoice text to stage vendor part lines.
+              </Text>
+            ) : (
+              (review.invoiceParts ?? []).map((part, index) => (
+                <Text key={`${part.partNumber ?? part.description}-${index}`} style={styles.statusInline}>
+                  {part.quantity} × {part.partNumber ? `${part.partNumber} • ` : ''}
+                  {part.description}
+                  {typeof part.unitCost === 'number' ? ` • $${part.unitCost.toFixed(2)}` : ''}
+                </Text>
+              ))
+            )}
           </>
         ) : null}
 
@@ -774,6 +812,12 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     paddingHorizontal: 20,
     marginTop: 10,
+  },
+  statusInline: {
+    color: '#9CA3AF',
+    fontSize: 12,
+    lineHeight: 18,
+    marginBottom: 6,
   },
   actionRow: {
     flexDirection: 'row',

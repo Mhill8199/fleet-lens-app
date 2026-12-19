@@ -5,6 +5,11 @@ import {
   type HudSettings,
 } from '@/components/HudSettingsModal';
 import {
+  normalizeAllocations,
+  normalizeInvoiceParts,
+  type StagedInvoicePart,
+} from '@/services/partsInvoice';
+import {
   isSystemTag,
   normalizeLineItemComments,
   type WorkOrderLineItem,
@@ -36,6 +41,7 @@ export type DiagnosticJob = {
   logs: LogEntry[];
   hudState: HudCardState;
   lineItems: WorkOrderLineItem[];
+  invoiceParts: StagedInvoicePart[];
   updatedAt: string;
 };
 
@@ -79,6 +85,7 @@ function normalizeLineItem(raw: unknown): WorkOrderLineItem | null {
     status,
     systemTag: isSystemTag(item.systemTag) ? item.systemTag : undefined,
     comments: normalizeLineItemComments(item.comments, id),
+    parts: normalizeAllocations(item.parts),
   };
 }
 
@@ -119,6 +126,7 @@ export function normalizeJob(job: Partial<DiagnosticJob> | undefined): Diagnosti
     logs: Array.isArray(job.logs) ? job.logs : blank.logs,
     hudState: job.hudState ?? blank.hudState,
     lineItems: normalizeLineItems(job.lineItems),
+    invoiceParts: normalizeInvoiceParts(job.invoiceParts),
     updatedAt: asString(job.updatedAt) || blank.updatedAt,
   };
 }
@@ -144,6 +152,7 @@ export function createDemoJob(): DiagnosticJob {
     ],
     hudState: { ...DEFAULT_HUD_CARD },
     lineItems: [],
+    invoiceParts: [],
     updatedAt: new Date().toISOString(),
   };
 }
@@ -173,6 +182,7 @@ export function createBlankJob(): DiagnosticJob {
       next: 'Start live triage',
     },
     lineItems: [],
+    invoiceParts: [],
     updatedAt: new Date().toISOString(),
   };
 }

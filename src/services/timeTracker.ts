@@ -1,5 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
+import type { LineItemPartAllocation } from '@/services/partsInvoice';
+
 export type LaborStatus =
   | 'diagnostics'
   | 'repair'
@@ -84,6 +86,7 @@ export type WorkOrderLineItem = {
   status: 'open' | 'in_progress' | 'done';
   systemTag?: SystemTag;
   comments: LineItemComment[];
+  parts: LineItemPartAllocation[];
 };
 
 export const COMMENT_REQUIRED_MESSAGE =

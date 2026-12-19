@@ -12,6 +12,8 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ActiveTimerBanner } from '@/components/ActiveTimerBanner';
+import { CameraScannerModal } from '@/components/CameraScannerModal';
+import { CloseoutLineModal } from '@/components/CloseoutLineModal';
 import type { TimeTagSelection } from '@/components/TimeTagSheet';
 import { useResponsive } from '@/hooks/useResponsive';
 import {
@@ -21,6 +23,20 @@ import {
   type DiagnosticJob,
 } from '@/services/localJobs';
 import {
+  canCloseLineItem,
+  createAllocationId,
+  createStagedPartId,
+  unassignedInvoiceParts,
+  type StagedInvoicePart,
+} from '@/services/partsInvoice';
+import {
+  DEFAULT_SCAN_SOURCE,
+  loadScanSource,
+  saveScanSource,
+  type ScanSource,
+} from '@/services/scanPreferences';
+import type { ParsedScanResult } from '@/utils/scanParser';
+import {
   DEFAULT_TECH_IDENTITY,
   loadTechIdentity,
   saveTechDisplayName,
@@ -28,7 +44,6 @@ import {
 } from '@/services/techIdentity';
 import {
   appendLineItemComment,
-  canMarkLineItemDone,
   COMMENT_REQUIRED_MESSAGE,
   formatDuration,
   jobOff,
@@ -62,6 +77,9 @@ export default function WorkOrderScreen() {
   const [displayNameDraft, setDisplayNameDraft] = useState(DEFAULT_TECH_IDENTITY.authorName);
   const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
   const [commentOpenId, setCommentOpenId] = useState<string | null>(null);
+  const [scanSource, setScanSource] = useState<ScanSource>(DEFAULT_SCAN_SOURCE);
+  const [scannerOpen, setScannerOpen] = useState(false);
+  const [closeoutItemId, setCloseoutItemId] = useState<string | null>(null);
 
   const activeJob = useMemo(
     () => jobs.find((job) => job.id === activeJobId) ?? jobs[0],
@@ -69,11 +87,13 @@ export default function WorkOrderScreen() {
   );
 
   const hydrate = useCallback(async () => {
-    const [store, tracker, identity] = await Promise.all([
+    const [store, tracker, identity, preferredScanSource] = await Promise.all([
       loadJobStore(),
       loadTimeTrackerState(),
       loadTechIdentity(),
+      loadScanSource(),
     ]);
+    setScanSource(preferredScanSource);
     setJobs(store.jobs);
     setActiveJobId(store.activeJobId);
     setTimeEntries(tracker.entries);
@@ -173,6 +193,7 @@ export default function WorkOrderScreen() {
       title,
       status: 'open',
       comments: [],
+      parts: [],
     };
     updateActiveJob({ lineItems: [...activeJob.lineItems, next] });
     setLineItemDraft('');
@@ -209,16 +230,104 @@ export default function WorkOrderScreen() {
   };
 
   const handleCloseLineItem = (item: WorkOrderLineItem) => {
+    setCloseoutItemId(item.id);
+  };
+
+  const closeoutItem =
+    activeJob?.lineItems.find((item) => item.id === closeoutItemId) ?? null;
+
+  const handleInvoiceScan = (result: ParsedScanResult) => {
     if (!activeJob) return;
-    if (!canMarkLineItemDone(item)) {
+    const scannedAt = new Date().toISOString();
+    const staged: StagedInvoicePart[] = (result.invoiceParts ?? []).map((part) => ({
+      id: createStagedPartId(),
+      description: part.description,
+      partNumber: part.partNumber,
+      quantity: part.quantity,
+      vendor: result.vendor,
+      invoiceNumber: result.invoiceNumber,
+      unitCost: part.unitCost,
+      unverified: false,
+      coreReturned: false,
+      scannedAt,
+    }));
+    if (staged.length === 0 && result.rawText.trim()) {
+      staged.push({
+        id: createStagedPartId(),
+        description: result.rawText.trim().slice(0, 80),
+        quantity: 1,
+        vendor: result.vendor,
+        invoiceNumber: result.invoiceNumber,
+        unverified: true,
+        coreReturned: false,
+        scannedAt,
+      });
+    }
+    updateActiveJob({ invoiceParts: [...(activeJob.invoiceParts ?? []), ...staged] });
+    setScannerOpen(false);
+  };
+
+  const patchInvoicePart = (
+    partId: string,
+    patch: Partial<StagedInvoicePart>,
+  ) => {
+    if (!activeJob) return;
+    updateActiveJob({
+      invoiceParts: (activeJob.invoiceParts ?? []).map((part) =>
+        part.id === partId ? { ...part, ...patch } : part,
+      ),
+    });
+  };
+
+  const handleAssignPart = (partId: string) => {
+    if (!activeJob || !closeoutItem) return;
+    const part = (activeJob.invoiceParts ?? []).find((entry) => entry.id === partId);
+    if (!part) return;
+    updateActiveJob({
+      invoiceParts: (activeJob.invoiceParts ?? []).map((entry) =>
+        entry.id === partId ? { ...entry, assignedLineItemId: closeoutItem.id } : entry,
+      ),
+      lineItems: activeJob.lineItems.map((line) =>
+        line.id === closeoutItem.id
+          ? {
+              ...line,
+              parts: [
+                ...(line.parts ?? []),
+                {
+                  id: createAllocationId(),
+                  stagedPartId: part.id,
+                  description: part.description,
+                  partNumber: part.partNumber,
+                  quantity: part.quantity,
+                  unverified: part.unverified,
+                  coreReturned: part.coreReturned,
+                },
+              ],
+            }
+          : line,
+      ),
+    });
+  };
+
+  const handleConfirmCloseout = () => {
+    if (!activeJob || !closeoutItem) return;
+    const check = canCloseLineItem(closeoutItem, activeJob.invoiceParts ?? []);
+    if (check.needsComment) {
       Alert.alert('Comment required', COMMENT_REQUIRED_MESSAGE);
       return;
     }
+    if (check.hasUnassignedInvoiceParts) {
+      Alert.alert(
+        'Unassigned invoice parts',
+        'Some staged invoice parts are still unassigned. Closing this line item anyway.',
+      );
+    }
     updateActiveJob({
       lineItems: activeJob.lineItems.map((line) =>
-        line.id === item.id ? { ...line, status: 'done' } : line,
+        line.id === closeoutItem.id ? { ...line, status: 'done' } : line,
       ),
     });
+    setCloseoutItemId(null);
   };
 
   if (!hydrated || !activeJob) {
@@ -246,6 +355,14 @@ export default function WorkOrderScreen() {
       <Text style={styles.subtitle}>
         Clock onto the whole vehicle or a line item. Job On clocks off the previous timer.
       </Text>
+      <View style={styles.totalRow}>
+        <Text style={styles.invoicePill}>
+          {unassignedInvoiceParts(activeJob.invoiceParts ?? []).length} staged invoice parts
+        </Text>
+        <TouchableOpacity style={styles.secondaryBtn} onPress={() => setScannerOpen(true)}>
+          <Text style={styles.secondaryBtnText}>Scan Parts Invoice</Text>
+        </TouchableOpacity>
+      </View>
       <View style={styles.totalRow}>
         <Text style={styles.sectionTitle}>Vehicle total</Text>
         <Text style={styles.totalText}>{jobTotal}</Text>
@@ -467,6 +584,54 @@ export default function WorkOrderScreen() {
     />
   );
 
+  const invoiceScanner = (
+    <CameraScannerModal
+      visible={scannerOpen}
+      onClose={() => setScannerOpen(false)}
+      onApply={handleInvoiceScan}
+      scanSource={scanSource}
+      onScanSourceChange={(source) => {
+        setScanSource(source);
+        void saveScanSource(source);
+      }}
+    />
+  );
+
+  const closeoutModal = (
+    <CloseoutLineModal
+      visible={Boolean(closeoutItem)}
+      item={closeoutItem}
+      invoiceParts={activeJob.invoiceParts ?? []}
+      identity={techIdentity}
+      onClose={() => setCloseoutItemId(null)}
+      onPostComment={(text) => {
+        if (!closeoutItem) return;
+        try {
+          const comments = appendLineItemComment(closeoutItem.comments ?? [], {
+            lineItemId: closeoutItem.id,
+            authorId: techIdentity.authorId,
+            authorName: techIdentity.authorName,
+            text,
+          });
+          updateActiveJob({
+            lineItems: activeJob.lineItems.map((line) =>
+              line.id === closeoutItem.id ? { ...line, comments } : line,
+            ),
+          });
+        } catch {
+          Alert.alert('Comment required', COMMENT_REQUIRED_MESSAGE);
+        }
+      }}
+      onAssignPart={handleAssignPart}
+      onFlagUnverified={(partId) => patchInvoicePart(partId, { unverified: true })}
+      onToggleCoreReturned={(partId) => {
+        const part = (activeJob.invoiceParts ?? []).find((entry) => entry.id === partId);
+        patchInvoicePart(partId, { coreReturned: !part?.coreReturned });
+      }}
+      onConfirmClose={handleConfirmCloseout}
+    />
+  );
+
   if (isTablet) {
     return (
       <SafeAreaView style={styles.container} edges={['bottom']}>
@@ -487,6 +652,8 @@ export default function WorkOrderScreen() {
             {timeLogCard}
           </ScrollView>
         </View>
+        {invoiceScanner}
+        {closeoutModal}
       </SafeAreaView>
     );
   }
@@ -502,6 +669,8 @@ export default function WorkOrderScreen() {
         {lineItemsCard}
         {timeLogCard}
       </ScrollView>
+      {invoiceScanner}
+      {closeoutModal}
     </SafeAreaView>
   );
 }
@@ -661,4 +830,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   closeLineBtnText: { color: '#6EE7B7', fontSize: 13, fontWeight: '800' },
+  invoicePill: {
+    color: '#0B0F14',
+    backgroundColor: '#F59E0B',
+    fontSize: 12,
+    fontWeight: '800',
+    borderRadius: 999,
+    overflow: 'hidden',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
 });
