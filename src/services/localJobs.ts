@@ -4,7 +4,11 @@ import {
   DEFAULT_HUD_SETTINGS,
   type HudSettings,
 } from '@/components/HudSettingsModal';
-import { isSystemTag, type WorkOrderLineItem } from '@/services/timeTracker';
+import {
+  isSystemTag,
+  normalizeLineItemComments,
+  type WorkOrderLineItem,
+} from '@/services/timeTracker';
 
 export type LogEntry = {
   id: string;
@@ -74,6 +78,7 @@ function normalizeLineItem(raw: unknown): WorkOrderLineItem | null {
     title,
     status,
     systemTag: isSystemTag(item.systemTag) ? item.systemTag : undefined,
+    comments: normalizeLineItemComments(item.comments, id),
   };
 }
 

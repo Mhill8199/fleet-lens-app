@@ -1,6 +1,7 @@
 import { router, useFocusEffect } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Alert,
   ScrollView,
   StyleSheet,
   Text,
@@ -20,6 +21,15 @@ import {
   type DiagnosticJob,
 } from '@/services/localJobs';
 import {
+  DEFAULT_TECH_IDENTITY,
+  loadTechIdentity,
+  saveTechDisplayName,
+  type TechIdentity,
+} from '@/services/techIdentity';
+import {
+  appendLineItemComment,
+  canMarkLineItemDone,
+  COMMENT_REQUIRED_MESSAGE,
   formatDuration,
   jobOff,
   jobOn,
@@ -48,6 +58,10 @@ export default function WorkOrderScreen() {
   const [lineItemDraft, setLineItemDraft] = useState('');
   const [timeLogOpen, setTimeLogOpen] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [techIdentity, setTechIdentity] = useState<TechIdentity>(DEFAULT_TECH_IDENTITY);
+  const [displayNameDraft, setDisplayNameDraft] = useState(DEFAULT_TECH_IDENTITY.authorName);
+  const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
+  const [commentOpenId, setCommentOpenId] = useState<string | null>(null);
 
   const activeJob = useMemo(
     () => jobs.find((job) => job.id === activeJobId) ?? jobs[0],
@@ -55,14 +69,17 @@ export default function WorkOrderScreen() {
   );
 
   const hydrate = useCallback(async () => {
-    const [store, tracker] = await Promise.all([
+    const [store, tracker, identity] = await Promise.all([
       loadJobStore(),
       loadTimeTrackerState(),
+      loadTechIdentity(),
     ]);
     setJobs(store.jobs);
     setActiveJobId(store.activeJobId);
     setTimeEntries(tracker.entries);
     setActiveEntry(tracker.activeEntry);
+    setTechIdentity(identity);
+    setDisplayNameDraft(identity.authorName);
     setHydrated(true);
   }, []);
 
@@ -155,9 +172,53 @@ export default function WorkOrderScreen() {
       id: createLineItemId(),
       title,
       status: 'open',
+      comments: [],
     };
     updateActiveJob({ lineItems: [...activeJob.lineItems, next] });
     setLineItemDraft('');
+  };
+
+  const handleSaveDisplayName = async () => {
+    const identity = await saveTechDisplayName(displayNameDraft);
+    setTechIdentity(identity);
+    setDisplayNameDraft(identity.authorName);
+  };
+
+  const handlePostComment = (item: WorkOrderLineItem) => {
+    if (!activeJob) return;
+    const text = (commentDrafts[item.id] ?? '').trim();
+    if (!text) return;
+
+    try {
+      const comments = appendLineItemComment(item.comments ?? [], {
+        lineItemId: item.id,
+        authorId: techIdentity.authorId,
+        authorName: techIdentity.authorName,
+        text,
+      });
+      updateActiveJob({
+        lineItems: activeJob.lineItems.map((line) =>
+          line.id === item.id ? { ...line, comments } : line,
+        ),
+      });
+      setCommentDrafts((prev) => ({ ...prev, [item.id]: '' }));
+      setCommentOpenId(null);
+    } catch {
+      Alert.alert('Comment required', 'Enter a technician comment before posting.');
+    }
+  };
+
+  const handleCloseLineItem = (item: WorkOrderLineItem) => {
+    if (!activeJob) return;
+    if (!canMarkLineItemDone(item)) {
+      Alert.alert('Comment required', COMMENT_REQUIRED_MESSAGE);
+      return;
+    }
+    updateActiveJob({
+      lineItems: activeJob.lineItems.map((line) =>
+        line.id === item.id ? { ...line, status: 'done' } : line,
+      ),
+    });
   };
 
   if (!hydrated || !activeJob) {
@@ -199,7 +260,20 @@ export default function WorkOrderScreen() {
           </Text>
         </View>
       ))}
-        <TouchableOpacity onPress={() => router.push('/(tabs)/index')}>
+        <Text style={styles.label}>Technician display name</Text>
+      <View style={styles.inputRow}>
+        <TextInput
+          style={[styles.input, { flex: 1, marginBottom: 0 }]}
+          value={displayNameDraft}
+          onChangeText={setDisplayNameDraft}
+          placeholder="Technician"
+          placeholderTextColor="#6B7280"
+        />
+        <TouchableOpacity style={styles.sendBtn} onPress={() => void handleSaveDisplayName()}>
+          <Text style={styles.sendBtnText}>Save</Text>
+        </TouchableOpacity>
+      </View>
+      <TouchableOpacity onPress={() => router.push('/(tabs)/index')}>
         <Text style={styles.backLink}>← Back to Triage</Text>
       </TouchableOpacity>
     </View>
@@ -233,14 +307,23 @@ export default function WorkOrderScreen() {
 
       {activeJob.lineItems.map((item) => {
         const clocked = clockedOnto(item.id);
+        const comments = item.comments ?? [];
+        const commentOpen = commentOpenId === item.id;
         return (
           <View
             key={item.id}
             style={[styles.lineChip, clocked && styles.lineChipSelected]}
           >
-            <Text style={[styles.lineChipTitle, clocked && styles.lineChipTitleSelected]}>
-              {item.title}
-            </Text>
+            <View style={styles.lineHeaderRow}>
+              <Text style={[styles.lineChipTitle, clocked && styles.lineChipTitleSelected]}>
+                {item.title}
+              </Text>
+              {comments.length === 0 ? (
+                <Text style={styles.commentRequiredBadge}>Comment required</Text>
+              ) : (
+                <Text style={styles.lockBadge}>Immutable record</Text>
+              )}
+            </View>
             <Text style={styles.jobChipMeta}>
               {item.status.replace('_', ' ')} •{' '}
               {formatDuration(
@@ -255,6 +338,60 @@ export default function WorkOrderScreen() {
             >
               <Text style={styles.jobOnBtnText}>{clocked ? 'Job Off' : 'Job On'}</Text>
             </TouchableOpacity>
+
+            <View style={styles.commentList}>
+              {comments.length === 0 ? (
+                <Text style={styles.jobChipMeta}>No technician comments yet.</Text>
+              ) : (
+                comments.map((comment) => (
+                  <View key={comment.id} style={styles.commentRow}>
+                    <Text style={styles.commentMeta}>
+                      {comment.authorName} • {new Date(comment.createdAt).toLocaleString()} •
+                      lock / Immutable record
+                    </Text>
+                    <Text style={styles.commentText}>{comment.text}</Text>
+                  </View>
+                ))
+              )}
+            </View>
+
+            {item.status !== 'done' ? (
+              <>
+                {commentOpen ? (
+                  <View style={styles.commentComposer}>
+                    <TextInput
+                      style={[styles.input, styles.multilineInput]}
+                      value={commentDrafts[item.id] ?? ''}
+                      onChangeText={(value) =>
+                        setCommentDrafts((prev) => ({ ...prev, [item.id]: value }))
+                      }
+                      placeholder="Add an immutable technician comment"
+                      placeholderTextColor="#6B7280"
+                      multiline
+                    />
+                    <TouchableOpacity
+                      style={styles.jobOnBtn}
+                      onPress={() => handlePostComment(item)}
+                    >
+                      <Text style={styles.jobOnBtnText}>Post Comment</Text>
+                    </TouchableOpacity>
+                  </View>
+                ) : (
+                  <TouchableOpacity
+                    style={styles.secondaryBtn}
+                    onPress={() => setCommentOpenId(item.id)}
+                  >
+                    <Text style={styles.secondaryBtnText}>Add Comment</Text>
+                  </TouchableOpacity>
+                )}
+                <TouchableOpacity
+                  style={styles.closeLineBtn}
+                  onPress={() => handleCloseLineItem(item)}
+                >
+                  <Text style={styles.closeLineBtnText}>Close Line Item</Text>
+                </TouchableOpacity>
+              </>
+            ) : null}
           </View>
         );
       })}
@@ -472,4 +609,56 @@ const styles = StyleSheet.create({
     borderRadius: 10,
   },
   sendBtnText: { color: '#0B0F14', fontWeight: '800' },
+  label: { color: '#D1D5DB', fontSize: 12, fontWeight: '600' },
+  lineHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 8,
+  },
+  commentRequiredBadge: {
+    color: '#0B0F14',
+    backgroundColor: '#F59E0B',
+    fontSize: 11,
+    fontWeight: '800',
+    borderRadius: 999,
+    overflow: 'hidden',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  lockBadge: {
+    color: '#6EE7B7',
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  commentList: { gap: 8 },
+  commentRow: {
+    backgroundColor: '#131922',
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#1F2937',
+    padding: 10,
+    gap: 4,
+  },
+  commentMeta: { color: '#9CA3AF', fontSize: 11, fontWeight: '700' },
+  commentText: { color: '#F3F4F6', fontSize: 14, lineHeight: 20 },
+  commentComposer: { gap: 8 },
+  multilineInput: { minHeight: 72, textAlignVertical: 'top', marginBottom: 0 },
+  secondaryBtn: {
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#D4AF37',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    alignItems: 'center',
+  },
+  secondaryBtnText: { color: '#D4AF37', fontSize: 13, fontWeight: '700' },
+  closeLineBtn: {
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#34D399',
+    paddingVertical: 10,
+    alignItems: 'center',
+  },
+  closeLineBtnText: { color: '#6EE7B7', fontSize: 13, fontWeight: '800' },
 });

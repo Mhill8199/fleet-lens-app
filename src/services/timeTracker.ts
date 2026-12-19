@@ -69,12 +69,94 @@ export const TIME_TYPE_LABELS: Record<TimeType, string> = {
 export const DEFAULT_LABOR_STATUS: LaborStatus = 'repair';
 export const DEFAULT_TIME_TYPE: TimeType = 'billable';
 
+export interface LineItemComment {
+  id: string;
+  lineItemId: string;
+  authorId: string;
+  authorName: string;
+  text: string;
+  createdAt: string;
+}
+
 export type WorkOrderLineItem = {
   id: string;
   title: string;
   status: 'open' | 'in_progress' | 'done';
   systemTag?: SystemTag;
+  comments: LineItemComment[];
 };
+
+export const COMMENT_REQUIRED_MESSAGE =
+  'Technician comment required before closing this line item.';
+
+export function createLineItemCommentId(): string {
+  return `comment-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+export function normalizeLineItemComments(
+  value: unknown,
+  lineItemId: string,
+): LineItemComment[] {
+  if (!Array.isArray(value)) return [];
+
+  return value
+    .map((raw) => {
+      if (!raw || typeof raw !== 'object') return null;
+      const comment = raw as Partial<LineItemComment>;
+      const id = typeof comment.id === 'string' ? comment.id.trim() : '';
+      const text = typeof comment.text === 'string' ? comment.text.trim() : '';
+      const authorId =
+        typeof comment.authorId === 'string' ? comment.authorId.trim() : '';
+      const authorName =
+        typeof comment.authorName === 'string' ? comment.authorName.trim() : '';
+      const createdAt =
+        typeof comment.createdAt === 'string' ? comment.createdAt.trim() : '';
+      if (!id || !text || !authorId || !createdAt) return null;
+      return {
+        id,
+        lineItemId:
+          typeof comment.lineItemId === 'string' && comment.lineItemId.trim()
+            ? comment.lineItemId.trim()
+            : lineItemId,
+        authorId,
+        authorName: authorName || 'Technician',
+        text,
+        createdAt,
+      } satisfies LineItemComment;
+    })
+    .filter((comment): comment is LineItemComment => comment !== null)
+    .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+}
+
+export function appendLineItemComment(
+  comments: LineItemComment[],
+  input: {
+    lineItemId: string;
+    authorId: string;
+    authorName: string;
+    text: string;
+  },
+): LineItemComment[] {
+  const text = input.text.trim();
+  if (!text) {
+    throw new Error('Comment text is required.');
+  }
+
+  const next: LineItemComment = {
+    id: createLineItemCommentId(),
+    lineItemId: input.lineItemId,
+    authorId: input.authorId.trim() || 'tech-local',
+    authorName: input.authorName.trim() || 'Technician',
+    text,
+    createdAt: new Date().toISOString(),
+  };
+
+  return [...comments, next];
+}
+
+export function canMarkLineItemDone(item: WorkOrderLineItem): boolean {
+  return (item.comments?.length ?? 0) > 0;
+}
 
 export type TimeEntry = {
   id: string;
