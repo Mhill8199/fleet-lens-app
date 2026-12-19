@@ -3,7 +3,7 @@
     "name": "fleet-lens",
     "slug": "fleet-lens",
     "version": "1.0.0",
-    "orientation": "portrait",
+    "orientation": "default",
     "icon": "./assets/images/icon.png",
     "scheme": "fleetlens",
     "userInterfaceStyle": "automatic",

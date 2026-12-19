@@ -23,7 +23,7 @@ export const SCAN_SOURCE_OPTIONS: ScanSourceOption[] = [
     label: 'Smart Glasses',
     shortLabel: 'Glasses',
     description:
-      'Toolbox Mode waits for a glasses capture, then parses the plate text.',
+      'Works with non-HUD glasses paired to a phone or toolbox tablet. Voice and photo intake with audio confirmation.',
   },
   {
     id: 'photo_import',

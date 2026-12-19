@@ -6,6 +6,7 @@ interface HudPreviewCardProps {
   spec: string;
   nextHint: string;
   source?: string;
+  largeText?: boolean;
 }
 
 export function HudPreviewCard({
@@ -13,6 +14,7 @@ export function HudPreviewCard({
   spec,
   nextHint,
   source = 'QuickServe Online (Demo)',
+  largeText = false,
 }: HudPreviewCardProps) {
   return (
     <View style={styles.bezel}>
@@ -22,13 +24,13 @@ export function HudPreviewCard({
       </View>
 
       <View style={styles.screen}>
-        <Text style={styles.lineLabel}>
+        <Text style={[styles.lineLabel, largeText && styles.lineLabelLarge]}>
           STEP: <Text style={styles.lineValue}>{step}</Text>
         </Text>
-        <Text style={styles.lineLabel}>
+        <Text style={[styles.lineLabel, largeText && styles.lineLabelLarge]}>
           SPEC: <Text style={styles.lineValue}>{spec}</Text>
         </Text>
-        <Text style={styles.lineLabel}>
+        <Text style={[styles.lineLabel, largeText && styles.lineLabelLarge]}>
           NEXT: <Text style={styles.lineValue}>{nextHint}</Text>
         </Text>
       </View>
@@ -72,6 +74,10 @@ const styles = StyleSheet.create({
     fontFamily: 'Courier',
     fontSize: 14,
     fontWeight: '700',
+  },
+  lineLabelLarge: {
+    fontSize: 16,
+    lineHeight: 22,
   },
   lineValue: {
     color: '#6EE7B7',
