@@ -15,6 +15,7 @@ import { ActiveTimerBanner } from '@/components/ActiveTimerBanner';
 import { CameraScannerModal } from '@/components/CameraScannerModal';
 import { CloseoutLineModal } from '@/components/CloseoutLineModal';
 import { PartsRequestModal } from '@/components/PartsRequestModal';
+import { PartsRequestNeededModal } from '@/components/PartsRequestNeededModal';
 import type { TimeTagSelection } from '@/components/TimeTagSheet';
 import { useResponsive } from '@/hooks/useResponsive';
 import {
@@ -91,6 +92,7 @@ export default function WorkOrderScreen() {
   const [closeoutItemId, setCloseoutItemId] = useState<string | null>(null);
   const [partsRequests, setPartsRequests] = useState<PartsRequest[]>([]);
   const [partsPacket, setPartsPacket] = useState<RequisitionPacket | null>(null);
+  const [pendingLineItem, setPendingLineItem] = useState<WorkOrderLineItem | null>(null);
 
   const activeJob = useMemo(
     () => jobs.find((job) => job.id === activeJobId) ?? jobs[0],
@@ -210,6 +212,7 @@ export default function WorkOrderScreen() {
     };
     updateActiveJob({ lineItems: [...activeJob.lineItems, next] });
     setLineItemDraft('');
+    setPendingLineItem(next);
   };
 
   const handleSaveDisplayName = async () => {
@@ -659,6 +662,23 @@ export default function WorkOrderScreen() {
     />
   );
 
+  const partsNeededModal = (
+    <PartsRequestNeededModal
+      visible={Boolean(pendingLineItem)}
+      lineItemTitle={pendingLineItem?.title ?? ''}
+      truckLabel={jobLabelFor(activeJob)}
+      onYesPartsRequest={() => {
+        if (pendingLineItem) openPartsRequest(pendingLineItem);
+        setPendingLineItem(null);
+      }}
+      onJobOnNow={() => {
+        if (pendingLineItem) void handleJobOn(pendingLineItem);
+        setPendingLineItem(null);
+      }}
+      onJustAdd={() => setPendingLineItem(null)}
+    />
+  );
+
   const partsRequestModal = (
     <PartsRequestModal
       visible={Boolean(partsPacket)}
@@ -728,6 +748,7 @@ export default function WorkOrderScreen() {
         {invoiceScanner}
         {closeoutModal}
         {partsRequestModal}
+        {partsNeededModal}
       </SafeAreaView>
     );
   }
@@ -746,6 +767,7 @@ export default function WorkOrderScreen() {
       {invoiceScanner}
       {closeoutModal}
       {partsRequestModal}
+      {partsNeededModal}
     </SafeAreaView>
   );
 }

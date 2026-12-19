@@ -15,6 +15,7 @@ import { useResponsive } from '@/hooks/useResponsive';
 import { CameraScannerModal } from '@/components/CameraScannerModal';
 import { HudPreviewCard } from '@/components/HudPreviewCard';
 import { PartsRequestModal } from '@/components/PartsRequestModal';
+import { PartsRequestNeededModal } from '@/components/PartsRequestNeededModal';
 import {
   DEFAULT_HUD_SETTINGS,
   HudSettingsModal,
@@ -82,6 +83,8 @@ export default function FleetLensHome() {
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [techIdentity, setTechIdentity] = useState<TechIdentity>(DEFAULT_TECH_IDENTITY);
   const [partsPacket, setPartsPacket] = useState<RequisitionPacket | null>(null);
+  const [pendingLineItem, setPendingLineItem] = useState<WorkOrderLineItem | null>(null);
+  const [lineItemDraft, setLineItemDraft] = useState('');
 
   const activeJob = useMemo(
     () => jobs.find((job) => job.id === activeJobId) ?? jobs[0],
@@ -210,13 +213,14 @@ export default function FleetLensHome() {
     applyDiagnosis(prompt.trim() || 'End diagnosis', true);
   };
 
-  const handleCreateRepairLineItem = async () => {
+  const addLineItemAndPrompt = (title: string) => {
     if (!activeJob) return;
-    const title = activeJob.suggestedRepairTitle?.trim() || 'Repair line item';
-    const existing = activeJob.lineItems.find((item) => item.title === title);
+    const cleaned = title.trim();
+    if (!cleaned) return;
+    const existing = activeJob.lineItems.find((item) => item.title === cleaned);
     const nextItem: WorkOrderLineItem = existing ?? {
       id: createLineItemId(),
-      title,
+      title: cleaned,
       status: 'open',
       comments: [],
       parts: [],
@@ -224,11 +228,26 @@ export default function FleetLensHome() {
     if (!existing) {
       updateActiveJob({ lineItems: [...activeJob.lineItems, nextItem] });
     }
+    setPendingLineItem(nextItem);
+    setLineItemDraft('');
+  };
+
+  const handleCreateRepairLineItem = () => {
+    if (!activeJob) return;
+    addLineItemAndPrompt(activeJob.suggestedRepairTitle?.trim() || 'Repair line item');
+  };
+
+  const handleAddWorkingLineItem = () => {
+    addLineItemAndPrompt(lineItemDraft);
+  };
+
+  const handleJobOnPending = async (item: WorkOrderLineItem) => {
+    if (!activeJob) return;
     const tracker = await jobOn({
       jobId: activeJob.id,
       jobLabel: jobLabelFor(activeJob),
-      lineItemId: nextItem.id,
-      lineItemLabel: nextItem.title,
+      lineItemId: item.id,
+      lineItemLabel: item.title,
       laborStatus: 'repair',
       timeType: 'billable',
     });
@@ -265,13 +284,14 @@ export default function FleetLensHome() {
     applyTrackerState(tracker.entries, tracker.activeEntry);
   };
 
-  const openPartsRequest = () => {
+  const openPartsRequest = (lineItem?: WorkOrderLineItem | null) => {
     if (!activeJob) return;
     setPartsPacket(
       buildRequisitionPacket({
         job: activeJob,
         activeEntry,
         identity: techIdentity,
+        lineItem: lineItem ?? undefined,
       }),
     );
   };
@@ -497,13 +517,26 @@ export default function FleetLensHome() {
         {activeJob.diagnosisComplete ? (
           <TouchableOpacity
             style={styles.repairChip}
-            onPress={() => void handleCreateRepairLineItem()}
+            onPress={handleCreateRepairLineItem}
             accessibilityRole="button"
             accessibilityLabel="Create Repair Line Item"
           >
             <Text style={styles.repairChipText}>Create Repair Line Item</Text>
           </TouchableOpacity>
         ) : null}
+      </View>
+
+      <View style={styles.inputRow}>
+        <TextInput
+          style={[styles.input, { flex: 1, marginBottom: 0 }]}
+          value={lineItemDraft}
+          onChangeText={setLineItemDraft}
+          placeholder="Add line item (e.g. DPF regen)"
+          placeholderTextColor="#6B7280"
+        />
+        <TouchableOpacity style={styles.sendBtn} onPress={handleAddWorkingLineItem}>
+          <Text style={styles.sendBtnText}>Add</Text>
+        </TouchableOpacity>
       </View>
 
       <View style={styles.inputRow}>
@@ -543,7 +576,7 @@ export default function FleetLensHome() {
   const partsRequestButton = (
     <TouchableOpacity
       style={styles.partsRequestBtn}
-      onPress={openPartsRequest}
+      onPress={() => openPartsRequest()}
       accessibilityRole="button"
       accessibilityLabel="Parts Request"
     >
@@ -559,6 +592,23 @@ export default function FleetLensHome() {
       onSaved={(request, stoppedProgress) =>
         void handlePartsRequestSaved(request, stoppedProgress)
       }
+    />
+  );
+
+  const partsNeededModal = (
+    <PartsRequestNeededModal
+      visible={Boolean(pendingLineItem && activeJob)}
+      lineItemTitle={pendingLineItem?.title ?? ''}
+      truckLabel={activeJob ? jobLabelFor(activeJob) : ''}
+      onYesPartsRequest={() => {
+        openPartsRequest(pendingLineItem);
+        setPendingLineItem(null);
+      }}
+      onJobOnNow={() => {
+        if (pendingLineItem) void handleJobOnPending(pendingLineItem);
+        setPendingLineItem(null);
+      }}
+      onJustAdd={() => setPendingLineItem(null)}
     />
   );
 
@@ -648,6 +698,7 @@ export default function FleetLensHome() {
         {scannerModal}
         {settingsModal}
         {partsRequestModal}
+        {partsNeededModal}
       </SafeAreaView>
     );
   }
@@ -723,6 +774,7 @@ export default function FleetLensHome() {
       </ScrollView>
       {settingsModal}
       {partsRequestModal}
+      {partsNeededModal}
     </SafeAreaView>
   );
 }
