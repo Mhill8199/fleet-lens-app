@@ -67,6 +67,32 @@ export function composeVehicleYmm(year: string, make: string, model: string): st
   return [year, make, model].map((part) => part.trim()).filter(Boolean).join(' ');
 }
 
+export function vehicleLabelFor(job: {
+  year?: string;
+  make?: string;
+  model?: string;
+  vehicleYmm?: string;
+}): string {
+  const derived = composeVehicleYmm(job.year ?? '', job.make ?? '', job.model ?? '');
+  return derived || (job.vehicleYmm ?? '').trim() || 'Untitled job';
+}
+
+function splitLegacyVehicle(vehicleYmm: string): {
+  year: string;
+  make: string;
+  model: string;
+} {
+  const parts = vehicleYmm.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return { year: '', make: '', model: '' };
+  const year = /^(19|20)\d{2}$/.test(parts[0] ?? '') ? parts[0] : '';
+  const rest = year ? parts.slice(1) : parts;
+  return {
+    year,
+    make: rest[0] ?? '',
+    model: rest.slice(1).join(' '),
+  };
+}
+
 function asString(value: unknown): string {
   return typeof value === 'string' ? value : '';
 }
@@ -104,11 +130,17 @@ export function normalizeJob(job: Partial<DiagnosticJob> | undefined): Diagnosti
   const blank = createBlankJob();
   if (!job) return blank;
 
-  const year = asString(job.year);
-  const make = asString(job.make);
-  const model = asString(job.model);
-  const vehicleYmm =
-    asString(job.vehicleYmm) || composeVehicleYmm(year, make, model);
+  let year = asString(job.year);
+  let make = asString(job.make);
+  let model = asString(job.model);
+  const legacyVehicle = asString(job.vehicleYmm);
+  if (!year && !make && !model && legacyVehicle) {
+    const split = splitLegacyVehicle(legacyVehicle);
+    year = split.year;
+    make = split.make;
+    model = split.model;
+  }
+  const vehicleYmm = composeVehicleYmm(year, make, model) || legacyVehicle;
 
   return {
     ...blank,

@@ -21,6 +21,7 @@ import {
   createLineItemId,
   loadJobStore,
   saveJobStore,
+  vehicleLabelFor,
   type DiagnosticJob,
 } from '@/services/localJobs';
 import {
@@ -68,7 +69,7 @@ import {
 } from '@/services/timeTracker';
 
 function jobLabelFor(job: DiagnosticJob): string {
-  return job.vehicleYmm.trim() || 'Untitled job';
+  return vehicleLabelFor(job);
 }
 
 export default function WorkOrderScreen() {

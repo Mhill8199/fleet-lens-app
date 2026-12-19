@@ -23,6 +23,7 @@ import { lookupFault } from '@/data/demoFaults';
 import {
   composeVehicleYmm,
   createBlankJob,
+  vehicleLabelFor,
   loadHudSettings,
   loadJobStore,
   saveHudSettings,
@@ -49,7 +50,7 @@ import {
 import type { ParsedScanResult } from '@/utils/scanParser';
 
 function jobLabelFor(job: DiagnosticJob): string {
-  return job.vehicleYmm.trim() || 'Untitled job';
+  return vehicleLabelFor(job);
 }
 
 export default function FleetLensHome() {
@@ -272,7 +273,7 @@ export default function FleetLensHome() {
       <View style={styles.jobList}>
         {jobs.map((job) => {
           const selected = job.id === activeJob.id;
-          const label = job.vehicleYmm.trim() || 'Untitled job';
+          const label = vehicleLabelFor(job);
           const meta = [job.engineModel, job.esnVin].filter(Boolean).join(' • ');
           return (
             <TouchableOpacity
@@ -309,42 +310,39 @@ export default function FleetLensHome() {
         <Text style={styles.scanBtnText}>Scan VIN / Work Order</Text>
       </TouchableOpacity>
       <View style={styles.card}>
-        <Text style={styles.label}>Year</Text>
-        <TextInput
-          style={styles.input}
-          value={activeJob.year}
-          onChangeText={(year) => updateVehiclePart({ year })}
-          placeholder="2019"
-          placeholderTextColor="#6B7280"
-          keyboardType="numeric"
-        />
-
-        <Text style={styles.label}>Make</Text>
-        <TextInput
-          style={styles.input}
-          value={activeJob.make}
-          onChangeText={(make) => updateVehiclePart({ make })}
-          placeholder="Kenworth"
-          placeholderTextColor="#6B7280"
-        />
-
-        <Text style={styles.label}>Model</Text>
-        <TextInput
-          style={styles.input}
-          value={activeJob.model}
-          onChangeText={(model) => updateVehiclePart({ model })}
-          placeholder="T880"
-          placeholderTextColor="#6B7280"
-        />
-
-        <Text style={styles.label}>Vehicle (Year / Make / Model)</Text>
-        <TextInput
-          style={styles.input}
-          value={activeJob.vehicleYmm}
-          onChangeText={(vehicleYmm) => updateActiveJob({ vehicleYmm })}
-          placeholder="2019 Kenworth T880"
-          placeholderTextColor="#6B7280"
-        />
+        <View style={styles.ymmRow}>
+          <View style={styles.ymmField}>
+            <Text style={styles.label}>Year</Text>
+            <TextInput
+              style={[styles.input, styles.glovedInput]}
+              value={activeJob.year}
+              onChangeText={(year) => updateVehiclePart({ year })}
+              placeholder="2019"
+              placeholderTextColor="#6B7280"
+              keyboardType="numeric"
+            />
+          </View>
+          <View style={styles.ymmField}>
+            <Text style={styles.label}>Make</Text>
+            <TextInput
+              style={[styles.input, styles.glovedInput]}
+              value={activeJob.make}
+              onChangeText={(make) => updateVehiclePart({ make })}
+              placeholder="Kenworth"
+              placeholderTextColor="#6B7280"
+            />
+          </View>
+          <View style={styles.ymmField}>
+            <Text style={styles.label}>Model</Text>
+            <TextInput
+              style={[styles.input, styles.glovedInput]}
+              value={activeJob.model}
+              onChangeText={(model) => updateVehiclePart({ model })}
+              placeholder="T880"
+              placeholderTextColor="#6B7280"
+            />
+          </View>
+        </View>
 
         <Text style={styles.label}>Engine Model</Text>
         <TextInput
@@ -516,7 +514,7 @@ export default function FleetLensHome() {
                   {activeJob.esnVin || '—'}
                 </Text>
                 <Text style={styles.triageVehicle}>
-                  {activeJob.vehicleYmm || 'Untitled job'}
+                  {vehicleLabelFor(activeJob)}
                 </Text>
               </View>
               <TouchableOpacity
@@ -590,7 +588,7 @@ export default function FleetLensHome() {
               {(activeJob.engineModel || 'ENGINE').toUpperCase()} • ESN {activeJob.esnVin || '—'}
             </Text>
             <Text style={styles.triageVehicle}>
-              {activeJob.vehicleYmm || 'Untitled job'}
+              {vehicleLabelFor(activeJob)}
             </Text>
           </View>
           <View style={styles.triageActions}>
@@ -653,6 +651,13 @@ const styles = StyleSheet.create({
     marginBottom: 14,
     fontSize: 15,
   },
+  glovedInput: {
+    minHeight: 52,
+    fontSize: 18,
+    paddingVertical: 14,
+  },
+  ymmRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  ymmField: { flexGrow: 1, flexBasis: 96, minWidth: 96 },
   multilineInput: { minHeight: 84, textAlignVertical: 'top' },
   primaryBtn: {
     backgroundColor: '#D4AF37',
@@ -758,14 +763,15 @@ const styles = StyleSheet.create({
   triageActions: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   triageVehicle: { color: '#F9FAFB', fontSize: 20, fontWeight: '700' },
   gearBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     borderWidth: 1,
     borderColor: '#374151',
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: '#131922',
+    marginLeft: 8,
   },
   gearIcon: { color: '#D4AF37', fontSize: 18, lineHeight: 20 },
   backLink: { color: '#D4AF37', fontSize: 13, fontWeight: '600' },
