@@ -21,6 +21,7 @@ import {
 } from '@/services/scanPreferences';
 import {
   parseScanText,
+  SAMPLE_ESN_SCAN_TEXT,
   SAMPLE_VENDOR_INVOICE_SCAN_TEXT,
   SAMPLE_VIN_SCAN_TEXT,
   SAMPLE_WORK_ORDER_SCAN_TEXT,
@@ -28,25 +29,35 @@ import {
   type ScanMode,
 } from '@/utils/scanParser';
 
+export type ScanPurpose = 'identity' | 'general';
+
 export type CameraScannerModalProps = {
   visible: boolean;
   onClose: () => void;
   onApply: (result: ParsedScanResult) => void;
   scanSource?: ScanSource;
   onScanSourceChange?: (source: ScanSource) => void;
+  scanPurpose?: ScanPurpose;
 };
 
 const EMPTY_RESULT: ParsedScanResult = { rawText: '' };
 
 function sampleTextFor(mode: ScanMode): string {
   if (mode === 'vin') return SAMPLE_VIN_SCAN_TEXT;
+  if (mode === 'esn') return SAMPLE_ESN_SCAN_TEXT;
   if (mode === 'parts_invoice') return SAMPLE_VENDOR_INVOICE_SCAN_TEXT;
   return SAMPLE_WORK_ORDER_SCAN_TEXT;
 }
 
-function statusForSource(source: ScanSource): string {
+function statusForSource(source: ScanSource, purpose: ScanPurpose): string {
   if (source === 'smart_glasses') {
     return 'Toolbox Mode is waiting for a glasses capture.';
+  }
+  if (purpose === 'identity') {
+    if (source === 'photo_import') {
+      return 'Pick an existing photo of the VIN plate, engine serial plate, or dash mileage / hours.';
+    }
+    return 'Align the VIN plate, ESN plate, or dash mileage / hours inside the reticle.';
   }
   if (source === 'photo_import') {
     return 'Pick an existing photo of the VIN plate, work order, or parts invoice.';
@@ -60,6 +71,7 @@ export function CameraScannerModal({
   onApply,
   scanSource,
   onScanSourceChange,
+  scanPurpose = 'general',
 }: CameraScannerModalProps) {
   return (
     <Modal
@@ -74,6 +86,7 @@ export function CameraScannerModal({
           onApply={onApply}
           scanSource={scanSource}
           onScanSourceChange={onScanSourceChange}
+          scanPurpose={scanPurpose}
         />
       ) : null}
     </Modal>
@@ -85,6 +98,7 @@ function CameraScannerSheet({
   onApply,
   scanSource,
   onScanSourceChange,
+  scanPurpose = 'general',
 }: Omit<CameraScannerModalProps, 'visible'>) {
   const cameraRef = useRef<CameraView>(null);
   const [permission, requestPermission] = useCameraPermissions();
@@ -103,7 +117,7 @@ function CameraScannerSheet({
     null,
   );
   const [statusMessage, setStatusMessage] = useState(() =>
-    statusForSource(scanSource ?? DEFAULT_SCAN_SOURCE),
+    statusForSource(scanSource ?? DEFAULT_SCAN_SOURCE, scanPurpose),
   );
 
   const review = parsed ?? EMPTY_RESULT;
@@ -122,7 +136,7 @@ function CameraScannerSheet({
     setCameraReady(false);
     setTorchOn(false);
     setAudioConfirmation(null);
-    setStatusMessage(statusForSource(nextSource));
+    setStatusMessage(statusForSource(nextSource, scanPurpose));
   };
 
   const handleModeChange = (nextMode: ScanMode) => {
@@ -146,9 +160,11 @@ function CameraScannerSheet({
     const confirmation =
       mode === 'vin'
         ? 'Glasses audio: VIN capture received. Plate text parsed for review.'
-        : mode === 'parts_invoice'
-          ? 'Glasses audio: Parts invoice capture received. Vendor lines parsed for review.'
-          : 'Glasses audio: Work order capture received. Ticket text parsed for review.';
+        : mode === 'esn'
+          ? 'Glasses audio: ESN capture received. Engine plate text parsed for review.'
+          : mode === 'parts_invoice'
+            ? 'Glasses audio: Parts invoice capture received. Vendor lines parsed for review.'
+            : 'Glasses audio: Work order capture received. Ticket text parsed for review.';
     setAudioConfirmation(confirmation);
     setStatusMessage(
       'Simulated glasses capture complete. Edit any field before applying.',
@@ -187,7 +203,9 @@ function CameraScannerSheet({
         await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (!permissionResult.granted) {
         setStatusMessage(
-          'Photo library access is needed to import a VIN plate or work order photo. Simulate Photo Import still works in Expo Go.',
+          scanPurpose === 'identity'
+            ? 'Photo library access is needed to import a VIN or ESN plate photo. Simulate Photo Import still works in Expo Go.'
+            : 'Photo library access is needed to import a VIN plate or work order photo. Simulate Photo Import still works in Expo Go.',
         );
         return;
       }
@@ -277,7 +295,11 @@ function CameraScannerSheet({
       <View style={styles.header}>
         <View>
           <Text style={styles.brand}>SOLIS NOIR • FLEET LENS</Text>
-          <Text style={styles.title}>Scan VIN / Work Order / Invoice</Text>
+          <Text style={styles.title}>
+            {scanPurpose === 'identity'
+              ? 'Scan VIN / ESN'
+              : 'Scan VIN / Work Order / Invoice'}
+          </Text>
         </View>
         <Pressable
           onPress={onClose}
@@ -320,16 +342,26 @@ function CameraScannerSheet({
           selected={mode === 'vin'}
           onPress={() => handleModeChange('vin')}
         />
-        <ModeChip
-          label="Work Order"
-          selected={mode === 'work_order'}
-          onPress={() => handleModeChange('work_order')}
-        />
-        <ModeChip
-          label="Parts Invoice"
-          selected={mode === 'parts_invoice'}
-          onPress={() => handleModeChange('parts_invoice')}
-        />
+        {scanPurpose === 'identity' ? (
+          <ModeChip
+            label="ESN Plate"
+            selected={mode === 'esn'}
+            onPress={() => handleModeChange('esn')}
+          />
+        ) : (
+          <>
+            <ModeChip
+              label="Work Order"
+              selected={mode === 'work_order'}
+              onPress={() => handleModeChange('work_order')}
+            />
+            <ModeChip
+              label="Parts Invoice"
+              selected={mode === 'parts_invoice'}
+              onPress={() => handleModeChange('parts_invoice')}
+            />
+          </>
+        )}
         {isPhoneCamera ? (
           <Pressable
             style={[styles.torchBtn, torchOn && styles.torchBtnOn]}
@@ -350,8 +382,9 @@ function CameraScannerSheet({
             <Text style={styles.glassesEyebrow}>TOOLBOX MODE</Text>
             <Text style={styles.glassesTitle}>Waiting for Glasses Capture</Text>
             <Text style={styles.glassesCopy}>
-              Point the smart glasses at the VIN plate or work order. Fleet Lens
-              will parse the capture when the glasses send it.
+              {scanPurpose === 'identity'
+                ? 'Point the smart glasses at the VIN plate, ESN plate, or dash mileage / hours. Fleet Lens will parse the capture when the glasses send it.'
+                : 'Point the smart glasses at the VIN plate or work order. Fleet Lens will parse the capture when the glasses send it.'}
             </Text>
             {audioConfirmation ? (
               <Text style={styles.glassesAudio}>{audioConfirmation}</Text>
@@ -368,8 +401,9 @@ function CameraScannerSheet({
             <View style={styles.importPanel}>
               <Text style={styles.importTitle}>Import a saved photo</Text>
               <Text style={styles.importCopy}>
-                Choose a VIN plate or work order photo already on this device.
-                Parsed fields open in the same review flow.
+                {scanPurpose === 'identity'
+                  ? 'Choose a VIN plate, ESN plate, or dash photo already on this device. Parsed fields open in the same review flow.'
+                  : 'Choose a VIN plate or work order photo already on this device. Parsed fields open in the same review flow.'}
               </Text>
             </View>
           )
@@ -381,8 +415,9 @@ function CameraScannerSheet({
         ) : !permissionGranted ? (
           <View style={styles.permissionBox}>
             <Text style={styles.permissionText}>
-              Camera access is needed to photograph a VIN plate or work order.
-              Simulate Scan still works in Expo Go.
+              {scanPurpose === 'identity'
+                ? 'Camera access is needed to photograph a VIN plate, ESN plate, or dash mileage / hours. Simulate Scan still works in Expo Go.'
+                : 'Camera access is needed to photograph a VIN plate or work order. Simulate Scan still works in Expo Go.'}
             </Text>
             <Pressable style={styles.secondaryBtn} onPress={requestPermission}>
               <Text style={styles.secondaryBtnText}>Grant Camera Access</Text>
@@ -471,7 +506,7 @@ function CameraScannerSheet({
               style={styles.secondaryBtn}
               onPress={() => {
                 setPhotoUri(null);
-                setStatusMessage(statusForSource('photo_import'));
+                setStatusMessage(statusForSource('photo_import', scanPurpose));
               }}
             >
               <Text style={styles.secondaryBtnText}>Choose Another</Text>
@@ -533,21 +568,34 @@ function CameraScannerSheet({
           onChangeText={(value) => updateField('vin', value)}
           autoCapitalize="characters"
         />
-        {mode === 'work_order' ? (
+        {mode !== 'parts_invoice' ? (
           <>
             <Field
-              label="Mileage"
+              label="Engine Serial Number (ESN) — if available"
+              value={review.esn ?? ''}
+              onChangeText={(value) => updateField('esn', value)}
+              autoCapitalize="characters"
+            />
+            <Field
+              label="Engine Model"
+              value={review.engineModel ?? ''}
+              onChangeText={(value) => updateField('engineModel', value)}
+            />
+            <Field
+              label="Mileage / Hours"
               value={review.mileage ?? ''}
               onChangeText={(value) => updateField('mileage', value)}
               keyboardType="numeric"
             />
-            <Field
-              label="Complaint"
-              value={review.complaint ?? ''}
-              onChangeText={(value) => updateField('complaint', value)}
-              multiline
-            />
           </>
+        ) : null}
+        {mode === 'work_order' ? (
+          <Field
+            label="Complaint"
+            value={review.complaint ?? ''}
+            onChangeText={(value) => updateField('complaint', value)}
+            multiline
+          />
         ) : null}
         {mode === 'parts_invoice' ? (
           <>

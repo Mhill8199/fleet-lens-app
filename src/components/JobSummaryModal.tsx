@@ -94,7 +94,7 @@ export function buildJobSummaryText(input: {
   const lines = [
     `Fleet Lens Job Summary`,
     vehicleLabelFor(input.job),
-    `VIN/ESN: ${input.job.esnVin || '—'}`,
+    `VIN/ESN: ${input.job.vin || input.job.esn || input.job.esnVin || '—'}`,
   ];
   if (input.techName?.trim()) {
     lines.push(`${signerLabel}: ${input.techName.trim()}`);

@@ -1,4 +1,4 @@
-export type ScanMode = 'vin' | 'work_order' | 'parts_invoice';
+export type ScanMode = 'vin' | 'esn' | 'work_order' | 'parts_invoice';
 
 export type ParsedInvoicePart = {
   description: string;
@@ -12,6 +12,8 @@ export type ParsedScanResult = {
   make?: string;
   model?: string;
   vin?: string;
+  esn?: string;
+  engineModel?: string;
   mileage?: string;
   complaint?: string;
   vendor?: string;
@@ -30,6 +32,8 @@ GVWR: 80,000 LBS
 GAWR FRONT: 14,600 LBS
 GAWR REAR: 40,000 LBS
 ENGINE: CUMMINS X15
+ESN: 80123456
+ODOMETER: 412887 MI
 DATE OF MFR: 03/2019`;
 
 export const SAMPLE_WORK_ORDER_SCAN_TEXT = `SOLIS NOIR FLEET SERVICES
@@ -50,6 +54,13 @@ COMPLAINT: Check engine lamp on. Loss of power on grade. DPF regen will not comp
 CONCERN: Driver reports frequent parked regens and a sulfur smell after shutdown.
 
 TECH NOTES: SPN 3251 FMI 0`;
+
+export const SAMPLE_ESN_SCAN_TEXT = `CUMMINS INC
+ENGINE DATA PLATE
+ENGINE: CUMMINS X15
+ESN: 80123456
+ENGINE SERIAL NUMBER: 80123456
+HOURS: 12840`;
 
 export const SAMPLE_VENDOR_INVOICE_SCAN_TEXT = `FLEETPRIDE TRUCK PARTS
 INVOICE #: INV-908441
@@ -103,21 +114,62 @@ function isValidYear(value: string): boolean {
   return Number.isInteger(year) && year >= YEAR_MIN && year <= YEAR_MAX;
 }
 
-function extractVin(text: string): string | undefined {
+function compactVinCandidate(value: string): string | undefined {
+  const compact = value.replace(/[\s-]/g, '').toUpperCase();
+  if (new RegExp(`^[${VIN_CHAR}]{17}$`).test(compact)) {
+    return compact;
+  }
+  return undefined;
+}
+
+function extractVin(text: string, labeledOnly = false): string | undefined {
   const labeled = text.match(VIN_LABELED_PATTERN);
   if (labeled?.[1]) {
-    const compact = labeled[1].replace(/[\s-]/g, '').toUpperCase();
-    if (new RegExp(`^[${VIN_CHAR}]{17}$`).test(compact)) {
-      return compact;
-    }
+    const compact = compactVinCandidate(labeled[1]);
+    if (compact) return compact;
   }
+
+  if (labeledOnly) return undefined;
 
   const direct = text.toUpperCase().match(VIN_PATTERN);
   if (direct?.[0]) return direct[0];
 
-  const collapsed = text.toUpperCase().replace(/[^A-Z0-9]/g, '');
-  const collapsedMatch = collapsed.match(new RegExp(`[${VIN_CHAR}]{17}`));
-  return collapsedMatch?.[0];
+  for (const line of text.split('\n')) {
+    const collapsedMatch = line.toUpperCase().replace(/[^A-Z0-9]/g, '').match(
+      new RegExp(`[${VIN_CHAR}]{17}`),
+    );
+    if (collapsedMatch?.[0]) return collapsedMatch[0];
+  }
+
+  return undefined;
+}
+
+function extractLabeledYear(text: string): string | undefined {
+  const labeled = text.match(
+    /\b(?:MODEL\s*YEAR|YEAR|YR)\s*[:#-]?\s*((?:19|20)\d{2})\b/i,
+  );
+  if (labeled?.[1] && isValidYear(labeled[1])) {
+    return labeled[1];
+  }
+  return undefined;
+}
+
+function extractLabeledMake(text: string): string | undefined {
+  const labeled = text.match(/\b(?:MAKE|MANUFACTURER|MFG)\s*[:#-]?\s*([A-Za-z]+)/i);
+  if (labeled?.[1]) {
+    return matchMake(labeled[1]);
+  }
+  return undefined;
+}
+
+function extractLabeledModel(text: string): string | undefined {
+  const labeled = text.match(
+    /\b(?:MODEL|SERIES)\s*[:#-]?\s*([A-Za-z0-9][A-Za-z0-9\-/.]{0,20})/i,
+  );
+  if (labeled?.[1] && !isValidYear(labeled[1])) {
+    return labeled[1].replace(/[.,;]+$/, '');
+  }
+  return undefined;
 }
 
 function extractYear(text: string): string | undefined {
@@ -190,6 +242,26 @@ function extractModel(text: string, make?: string): string | undefined {
   return undefined;
 }
 
+function extractEsn(text: string): string | undefined {
+  const labeled = text.match(
+    /\b(?:ESN|ENGINE\s*SERIAL(?:\s*(?:NO\.?|NUMBER|#))?|ENGINE\s*S\/N|ENG(?:INE)?\s*SER(?:IAL)?)\s*[:#-]?\s*([A-Z0-9-]{5,20})\b/i,
+  );
+  if (labeled?.[1]) {
+    return labeled[1].replace(/-/g, '').toUpperCase();
+  }
+  return undefined;
+}
+
+function extractEngineModel(text: string): string | undefined {
+  const labeled = text.match(
+    /\b(?:ENGINE(?:\s*MODEL)?|ENG)\s*[:#-]\s*([A-Za-z0-9][A-Za-z0-9 .+\-/]{1,32})/i,
+  );
+  const value = labeled?.[1]?.split('\n')[0]?.replace(/[.,;]+$/, '').trim();
+  if (!value) return undefined;
+  if (/^(serial|esn|hours|vin)$/i.test(value)) return undefined;
+  return value;
+}
+
 function extractMileage(text: string): string | undefined {
   const labeled = text.match(
     /\b(?:ODOMETER|MILEAGE|MILES|ODO)\s*[:#-]?\s*([0-9][0-9,]{0,8})\s*(?:MI|MILES|KM)?\b/i,
@@ -198,7 +270,14 @@ function extractMileage(text: string): string | undefined {
     return labeled[1].replace(/,/g, '');
   }
 
-  const trailing = text.match(/\b([0-9][0-9,]{2,8})\s*(?:MI|MILES)\b/i);
+  const hours = text.match(
+    /\b(?:ENGINE\s*HOURS|HOUR\s*METER|HOURS|HRS)\s*[:#-]?\s*([0-9][0-9,.]{0,8})\s*(?:HRS?|HOURS)?\b/i,
+  );
+  if (hours?.[1]) {
+    return hours[1].replace(/,/g, '');
+  }
+
+  const trailing = text.match(/\b([0-9][0-9,]{2,8})\s*(?:MI|MILES|HRS?|HOURS)\b/i);
   return trailing?.[1]?.replace(/,/g, '');
 }
 
@@ -269,10 +348,16 @@ export function parseScanText(text: string, mode: ScanMode): ParsedScanResult {
   }
 
   const rawText = normalizeText(text);
-  const vin = extractVin(rawText);
-  const year = extractYear(rawText);
-  const make = extractMake(rawText);
-  const model = extractModel(rawText, make);
+  const identityOnly = mode === 'esn';
+  const vin = extractVin(rawText, identityOnly);
+  const esn = extractEsn(rawText);
+  const year = identityOnly ? extractLabeledYear(rawText) : extractYear(rawText);
+  const make = identityOnly ? extractLabeledMake(rawText) : extractMake(rawText);
+  const model = identityOnly
+    ? extractLabeledModel(rawText)
+    : extractModel(rawText, make);
+  const engineModel = extractEngineModel(rawText);
+  const mileage = extractMileage(rawText);
 
   const result: ParsedScanResult = {
     rawText,
@@ -280,12 +365,13 @@ export function parseScanText(text: string, mode: ScanMode): ParsedScanResult {
     ...(make ? { make } : {}),
     ...(model ? { model } : {}),
     ...(vin ? { vin } : {}),
+    ...(esn ? { esn } : {}),
+    ...(engineModel ? { engineModel } : {}),
+    ...(mileage ? { mileage } : {}),
   };
 
   if (mode === 'work_order') {
-    const mileage = extractMileage(rawText);
     const complaint = extractComplaint(rawText);
-    if (mileage) result.mileage = mileage;
     if (complaint) result.complaint = complaint;
   }
 

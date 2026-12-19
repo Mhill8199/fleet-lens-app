@@ -36,6 +36,8 @@ export type DiagnosticJob = {
   make: string;
   model: string;
   engineModel: string;
+  vin: string;
+  esn: string;
   esnVin: string;
   mileage: string;
   complaint: string;
@@ -72,6 +74,36 @@ export function createJobId(): string {
 
 export function composeVehicleYmm(year: string, make: string, model: string): string {
   return [year, make, model].map((part) => part.trim()).filter(Boolean).join(' ');
+}
+
+const VIN_CHARSET = /^[A-HJ-NPR-Z0-9]{17}$/i;
+
+export function looksLikeVin(value: string): boolean {
+  return VIN_CHARSET.test(value.replace(/[\s-]/g, ''));
+}
+
+export function composeLockIdentity(vin: string, esn: string, legacy = ''): string {
+  return vin.trim() || esn.trim() || legacy.trim();
+}
+
+export function engineSerialFor(job: {
+  esn?: string;
+  esnVin?: string;
+}): string {
+  const esn = (job.esn ?? '').trim();
+  if (esn) return esn;
+  const legacy = (job.esnVin ?? '').trim();
+  return legacy && !looksLikeVin(legacy) ? legacy : '';
+}
+
+export function chassisVinFor(job: {
+  vin?: string;
+  esnVin?: string;
+}): string {
+  const vin = (job.vin ?? '').trim();
+  if (vin) return vin;
+  const legacy = (job.esnVin ?? '').trim();
+  return looksLikeVin(legacy) ? legacy : '';
 }
 
 export function vehicleLabelFor(job: {
@@ -149,6 +181,18 @@ export function normalizeJob(job: Partial<DiagnosticJob> | undefined): Diagnosti
   }
   const vehicleYmm = composeVehicleYmm(year, make, model) || legacyVehicle;
 
+  let vin = asString(job.vin);
+  let esn = asString(job.esn);
+  const legacyIdentity = asString(job.esnVin);
+  if (!vin && !esn && legacyIdentity) {
+    if (looksLikeVin(legacyIdentity)) {
+      vin = legacyIdentity.replace(/[\s-]/g, '').toUpperCase();
+    } else {
+      esn = legacyIdentity;
+    }
+  }
+  const esnVin = composeLockIdentity(vin, esn, legacyIdentity);
+
   return {
     ...blank,
     ...job,
@@ -158,7 +202,9 @@ export function normalizeJob(job: Partial<DiagnosticJob> | undefined): Diagnosti
     make,
     model,
     engineModel: asString(job.engineModel),
-    esnVin: asString(job.esnVin),
+    vin,
+    esn,
+    esnVin,
     mileage: asString(job.mileage),
     complaint: asString(job.complaint),
     faultCode: asString(job.faultCode),
@@ -186,6 +232,8 @@ export function createDemoJob(): DiagnosticJob {
     make: 'Kenworth',
     model: 'T880',
     engineModel: 'Cummins X15',
+    vin: '',
+    esn: '80123456',
     esnVin: '80123456',
     mileage: '',
     complaint: '',
@@ -214,6 +262,8 @@ export function createBlankJob(): DiagnosticJob {
     make: '',
     model: '',
     engineModel: '',
+    vin: '',
+    esn: '',
     esnVin: '',
     mileage: '',
     complaint: '',

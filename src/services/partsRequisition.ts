@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-import type { DiagnosticJob } from '@/services/localJobs';
+import { chassisVinFor, type DiagnosticJob } from '@/services/localJobs';
 import type { TechIdentity } from '@/services/techIdentity';
 import {
   systemTagLabel,
@@ -98,8 +98,8 @@ export function buildRequisitionPacket(input: {
     make: job.make,
     model: job.model,
     vehicleLabel: vehicleLabelFromJob(job),
-    vin: job.esnVin,
-    vinLast8: vinLast8(job.esnVin),
+    vin: chassisVinFor(job) || job.esnVin,
+    vinLast8: vinLast8(chassisVinFor(job) || job.esnVin),
     mileage: job.mileage,
     workOrderLabel: job.esnVin || job.id,
     lineItemTitle: clockedLine?.title || 'Whole vehicle',

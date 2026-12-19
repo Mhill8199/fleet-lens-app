@@ -27,9 +27,12 @@ import { OnboardingFlow } from '@/components/OnboardingFlow';
 import { lookupFault } from '@/data/demoFaults';
 import { advanceDiagnosis, completeDiagnosis } from '@/services/diagnosis';
 import {
+  chassisVinFor,
+  composeLockIdentity,
   composeVehicleYmm,
   createBlankJob,
   createLineItemId,
+  engineSerialFor,
   vehicleLabelFor,
   loadHudSettings,
   loadJobStore,
@@ -196,7 +199,9 @@ export default function FleetLensHome() {
     const year = result.year?.trim() || activeJob.year;
     const make = result.make?.trim() || activeJob.make;
     const model = result.model?.trim() || activeJob.model;
-    const vin = result.vin?.trim() || activeJob.esnVin;
+    const vin = result.vin?.trim() || chassisVinFor(activeJob);
+    const esn = result.esn?.trim() || engineSerialFor(activeJob);
+    const engineModel = result.engineModel?.trim() || activeJob.engineModel;
     const mileage = result.mileage?.trim() || activeJob.mileage;
     const complaint = result.complaint?.trim() || activeJob.complaint;
 
@@ -205,7 +210,10 @@ export default function FleetLensHome() {
       make,
       model,
       vehicleYmm: composeVehicleYmm(year, make, model) || activeJob.vehicleYmm,
-      esnVin: vin,
+      vin,
+      esn,
+      esnVin: composeLockIdentity(vin, esn, activeJob.esnVin),
+      engineModel,
       mileage,
       complaint,
     });
@@ -422,7 +430,9 @@ export default function FleetLensHome() {
         {jobs.map((job) => {
           const selected = job.id === activeJob.id;
           const label = vehicleLabelFor(job);
-          const meta = [job.engineModel, job.esnVin].filter(Boolean).join(' • ');
+          const meta = [job.engineModel, engineSerialFor(job) || chassisVinFor(job) || job.esnVin]
+            .filter(Boolean)
+            .join(' • ');
           return (
             <TouchableOpacity
               key={job.id}
@@ -453,9 +463,9 @@ export default function FleetLensHome() {
         style={styles.scanBtn}
         onPress={() => setScannerOpen(true)}
         accessibilityRole="button"
-        accessibilityLabel="Scan VIN or work order"
+        accessibilityLabel="Scan VIN or ESN"
       >
-        <Text style={styles.scanBtnText}>Scan VIN / Work Order</Text>
+        <Text style={styles.scanBtnText}>Scan VIN / ESN</Text>
       </TouchableOpacity>
       <View style={styles.card}>
         <View style={styles.ymmRow}>
@@ -492,6 +502,46 @@ export default function FleetLensHome() {
           </View>
         </View>
 
+        <Text style={styles.label}>Mileage / Hours</Text>
+        <TextInput
+          style={styles.input}
+          value={activeJob.mileage}
+          onChangeText={(mileage) => updateActiveJob({ mileage })}
+          placeholder="412887 miles or 12840 hours"
+          placeholderTextColor="#6B7280"
+          keyboardType="numeric"
+        />
+
+        <Text style={styles.label}>VIN</Text>
+        <TextInput
+          style={styles.input}
+          value={chassisVinFor(activeJob)}
+          onChangeText={(vin) =>
+            updateActiveJob({
+              vin,
+              esnVin: composeLockIdentity(vin, engineSerialFor(activeJob), ''),
+            })
+          }
+          placeholder="1XKAD49X1KJ211847"
+          placeholderTextColor="#6B7280"
+          autoCapitalize="characters"
+        />
+
+        <Text style={styles.label}>Engine Serial Number (ESN) — if available</Text>
+        <TextInput
+          style={styles.input}
+          value={engineSerialFor(activeJob)}
+          onChangeText={(esn) =>
+            updateActiveJob({
+              esn,
+              esnVin: composeLockIdentity(chassisVinFor(activeJob), esn, ''),
+            })
+          }
+          placeholder="80123456"
+          placeholderTextColor="#6B7280"
+          autoCapitalize="characters"
+        />
+
         <Text style={styles.label}>Engine Model</Text>
         <TextInput
           style={styles.input}
@@ -499,25 +549,6 @@ export default function FleetLensHome() {
           onChangeText={(engineModel) => updateActiveJob({ engineModel })}
           placeholder="Cummins X15"
           placeholderTextColor="#6B7280"
-        />
-
-        <Text style={styles.label}>ESN / VIN</Text>
-        <TextInput
-          style={styles.input}
-          value={activeJob.esnVin}
-          onChangeText={(esnVin) => updateActiveJob({ esnVin })}
-          placeholder="80123456"
-          placeholderTextColor="#6B7280"
-        />
-
-        <Text style={styles.label}>Mileage</Text>
-        <TextInput
-          style={styles.input}
-          value={activeJob.mileage}
-          onChangeText={(mileage) => updateActiveJob({ mileage })}
-          placeholder="412887"
-          placeholderTextColor="#6B7280"
-          keyboardType="numeric"
         />
 
         <Text style={styles.label}>Complaint / Concern</Text>
@@ -635,6 +666,7 @@ export default function FleetLensHome() {
       onApply={handleApplyScan}
       scanSource={scanSource}
       onScanSourceChange={handleScanSourceChange}
+      scanPurpose="identity"
     />
   );
 
@@ -759,7 +791,7 @@ export default function FleetLensHome() {
               <View style={styles.triageHeaderCopy}>
                 <Text style={styles.brand}>
                   {(activeJob.engineModel || 'ENGINE').toUpperCase()} • ESN{' '}
-                  {activeJob.esnVin || '—'}
+                  {engineSerialFor(activeJob) || '—'}
                 </Text>
                 <Text style={styles.triageVehicle}>
                   {vehicleLabelFor(activeJob)}
@@ -820,8 +852,9 @@ export default function FleetLensHome() {
           <Text style={styles.brand}>SOLIS NOIR • FLEET LENS</Text>
           <Text style={styles.title}>Diagnostic Jobs</Text>
           <Text style={styles.subtitle}>
-            Create or switch jobs on this device, then lock the session to an exact chassis
-            and ESN before starting hands-free triage.
+            Create or switch jobs on this device, then scan or enter year, make, model,
+            mileage / hours, and VIN. Add the ESN if it is available before starting
+            hands-free triage.
           </Text>
 
           {savedJobsSection}
@@ -848,7 +881,8 @@ export default function FleetLensHome() {
         <View style={styles.triageHeader}>
           <View style={styles.triageHeaderCopy}>
             <Text style={styles.brand}>
-              {(activeJob.engineModel || 'ENGINE').toUpperCase()} • ESN {activeJob.esnVin || '—'}
+              {(activeJob.engineModel || 'ENGINE').toUpperCase()} • ESN{' '}
+              {engineSerialFor(activeJob) || '—'}
             </Text>
             <Text style={styles.triageVehicle}>
               {vehicleLabelFor(activeJob)}

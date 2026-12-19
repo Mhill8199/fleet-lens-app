@@ -122,7 +122,7 @@ function PartsRequestSheet({
                 packet.vehicleLabel}
             </Text>
             <Text style={styles.hint}>VIN last 8: {packet.vinLast8}</Text>
-            <Text style={styles.hint}>Mileage: {packet.mileage || '—'}</Text>
+            <Text style={styles.hint}>Mileage / Hours: {packet.mileage || '—'}</Text>
             <Text style={styles.hint}>Active Line Item: {packet.lineItemTitle}</Text>
             <Text style={styles.hint}>System Tag: {packet.systemTagLabel || '—'}</Text>
             <Text style={styles.hint}>Requested By: {packet.requestedBy}</Text>

@@ -27,6 +27,7 @@ import type { TimeTagSelection } from '@/components/TimeTagSheet';
 import { useResponsive } from '@/hooks/useResponsive';
 import {
   createLineItemId,
+  engineSerialFor,
   loadHudSettings,
   loadJobStore,
   saveJobStore,
@@ -417,7 +418,8 @@ export default function WorkOrderScreen() {
   const summaryCard = (
     <View style={styles.card}>
       <Text style={styles.brand}>
-        {(activeJob.engineModel || 'ENGINE').toUpperCase()} • ESN {activeJob.esnVin || '—'}
+        {(activeJob.engineModel || 'ENGINE').toUpperCase()} • ESN{' '}
+        {engineSerialFor(activeJob) || '—'}
       </Text>
       <Text style={styles.title}>{jobLabelFor(activeJob)}</Text>
       <Text style={styles.techBadge}>
