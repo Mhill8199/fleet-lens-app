@@ -10,7 +10,13 @@ import {
   View,
 } from 'react-native';
 
+import { BulkFluidComplianceFields } from '@/components/BulkFluidComplianceFields';
 import { WorkspaceModePicker } from '@/components/WorkspaceModePicker';
+import {
+  DEFAULT_BULK_FLUID_COMPLIANCE,
+  normalizeBulkFluidCompliance,
+  type BulkFluidCompliance,
+} from '@/services/bulkFluids';
 import {
   DEFAULT_SCAN_SOURCE,
   SCAN_SOURCE_OPTIONS,
@@ -19,6 +25,7 @@ import {
 import { DEFAULT_DISPLAY_NAME } from '@/services/techIdentity';
 import {
   DEFAULT_WORKSPACE_MODE,
+  asksBulkFluidsQuestion,
   displayNameFieldLabel,
   normalizeWorkspaceMode,
   type WorkspaceMode,
@@ -38,6 +45,7 @@ export type HudSettings = {
   hourlyRate: number;
   travelRate: number;
   carriesBulkFluids: boolean;
+  bulkFluidCompliance: BulkFluidCompliance;
 };
 
 export const DEFAULT_HUD_SETTINGS: HudSettings = {
@@ -49,6 +57,7 @@ export const DEFAULT_HUD_SETTINGS: HudSettings = {
   hourlyRate: 145,
   travelRate: 85,
   carriesBulkFluids: false,
+  bulkFluidCompliance: DEFAULT_BULK_FLUID_COMPLIANCE,
 };
 
 export type HudSettingsModalProps = {
@@ -97,6 +106,7 @@ function mergeSettings(partial?: Partial<HudSettings>): HudSettings {
         merged.workspaceMode,
     ),
     carriesBulkFluids: Boolean(merged.carriesBulkFluids),
+    bulkFluidCompliance: normalizeBulkFluidCompliance(merged.bulkFluidCompliance),
   };
 }
 
@@ -211,6 +221,7 @@ function HudSettingsSheet({
           <ScrollView
             contentContainerStyle={styles.scroll}
             showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
           >
             <Text style={styles.subtitle}>
               Configure how diagnostic steps render on the technician HUD, and
@@ -229,6 +240,25 @@ function HudSettingsSheet({
                 }
               />
             </View>
+
+            {asksBulkFluidsQuestion(settings.workspaceMode) ? (
+              <View style={styles.card}>
+                <Text style={styles.sectionLabel}>Rig Compliance</Text>
+                {settings.carriesBulkFluids ? (
+                  <BulkFluidComplianceFields
+                    value={settings.bulkFluidCompliance}
+                    onChange={(bulkFluidCompliance) =>
+                      updateSettings({ bulkFluidCompliance })
+                    }
+                  />
+                ) : (
+                  <Text style={styles.sectionHint}>
+                    Turn on bulk oils & coolants above to record tank quantities,
+                    inspection dates, and dump dates.
+                  </Text>
+                )}
+              </View>
+            ) : null}
 
             <View style={styles.card}>
               <Text style={styles.sectionLabel}>

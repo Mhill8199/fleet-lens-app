@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { BulkFluidComplianceFields } from '@/components/BulkFluidComplianceFields';
 import {
   DEFAULT_HUD_SETTINGS,
   type HudSettings,
@@ -69,6 +70,14 @@ export function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
                   }
                   onBulkFluidsChange={(carriesBulkFluids) =>
                     setSettings((prev) => ({ ...prev, carriesBulkFluids }))
+                  }
+                  complianceSection={
+                    <BulkFluidComplianceFields
+                      value={settings.bulkFluidCompliance}
+                      onChange={(bulkFluidCompliance) =>
+                        setSettings((prev) => ({ ...prev, bulkFluidCompliance }))
+                      }
+                    />
                   }
                 />
               </View>

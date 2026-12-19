@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import {
@@ -38,6 +38,7 @@ export type WorkspaceModePickerProps = {
   carriesBulkFluids: boolean;
   onChange: (mode: WorkspaceMode) => void;
   onBulkFluidsChange: (carriesBulkFluids: boolean) => void;
+  complianceSection?: ReactNode;
 };
 
 export function WorkspaceModePicker({
@@ -45,6 +46,7 @@ export function WorkspaceModePicker({
   carriesBulkFluids,
   onChange,
   onBulkFluidsChange,
+  complianceSection,
 }: WorkspaceModePickerProps) {
   return (
     <View style={styles.wrap}>
@@ -105,6 +107,7 @@ export function WorkspaceModePicker({
               );
             })}
           </View>
+          {carriesBulkFluids ? complianceSection : null}
         </View>
       ) : null}
     </View>
