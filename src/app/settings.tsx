@@ -31,6 +31,7 @@ import {
 export default function SettingsScreen() {
   const { signOut } = useAuth();
   const [hydrated, setHydrated] = useState(false);
+  const [formKey, setFormKey] = useState(0);
   const [hudSettings, setHudSettings] = useState<HudSettings>(DEFAULT_HUD_SETTINGS);
   const [scanSource, setScanSource] = useState<ScanSource>(DEFAULT_SCAN_SOURCE);
   const [techIdentity, setTechIdentity] = useState<TechIdentity>(DEFAULT_TECH_IDENTITY);
@@ -77,6 +78,11 @@ export default function SettingsScreen() {
     await clearLocalJobStore();
   };
 
+  const handleRestored = async () => {
+    await hydrate();
+    setFormKey((current) => current + 1);
+  };
+
   const handleSignOut = async () => {
     await signOut();
     router.replace('/sign-in');
@@ -96,6 +102,7 @@ export default function SettingsScreen() {
   return (
     <SafeAreaView style={styles.container} edges={['bottom', 'left', 'right']}>
       <HudSettingsForm
+        key={formKey}
         presentation="screen"
         initialSettings={hudSettings}
         onChange={handleHudSettingsChange}
@@ -106,6 +113,7 @@ export default function SettingsScreen() {
         onResetOnboarding={() => void handleResetOnboarding()}
         onSignOut={() => void handleSignOut()}
         onClearLocalWorkOrders={() => void handleClearLocalWorkOrders()}
+        onRestored={() => void handleRestored()}
       />
     </SafeAreaView>
   );

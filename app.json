@@ -48,7 +48,8 @@
           "cameraPermission": "Allow Fleet Lens to scan VIN plates, work orders, and glove box data stickers.",
           "microphonePermission": false
         }
-      ]
+      ],
+      "expo-sharing"
     ],
     "experiments": {
       "typedRoutes": true,

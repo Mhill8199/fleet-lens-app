@@ -498,6 +498,22 @@ export async function saveJobStore(store: LocalJobStore): Promise<void> {
   await AsyncStorage.setItem(JOBS_KEY, JSON.stringify(store));
 }
 
+export async function readStoredJobStore(): Promise<LocalJobStore | null> {
+  const raw = await AsyncStorage.getItem(JOBS_KEY);
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as LocalJobStore;
+    if (!parsed?.jobs?.length || !parsed.activeJobId) return null;
+    const jobs = parsed.jobs.map((job) => normalizeJob(job));
+    const activeJobId = jobs.some((job) => job.id === parsed.activeJobId)
+      ? parsed.activeJobId
+      : jobs[0].id;
+    return { activeJobId, jobs };
+  } catch {
+    return null;
+  }
+}
+
 export async function clearLocalJobStore(): Promise<LocalJobStore> {
   await AsyncStorage.removeItem(JOBS_KEY);
   return loadJobStore();

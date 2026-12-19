@@ -45,3 +45,33 @@ export async function saveDriveMiles(
 export async function listDriveMiles(): Promise<DriveMilesRecord[]> {
   return readAll();
 }
+
+function normalizeDriveMiles(raw: unknown): DriveMilesRecord | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const record = raw as Partial<DriveMilesRecord>;
+  const jobId = typeof record.jobId === 'string' ? record.jobId.trim() : '';
+  if (!jobId) return null;
+  const miles =
+    typeof record.miles === 'number' && Number.isFinite(record.miles)
+      ? Math.max(0, record.miles)
+      : 0;
+  return {
+    jobId,
+    miles,
+    roundTrip: Boolean(record.roundTrip),
+    updatedAt:
+      typeof record.updatedAt === 'string' && record.updatedAt.trim()
+        ? record.updatedAt
+        : new Date().toISOString(),
+  };
+}
+
+export async function replaceDriveMiles(raw: unknown): Promise<DriveMilesRecord[]> {
+  const records = Array.isArray(raw)
+    ? raw
+        .map((item) => normalizeDriveMiles(item))
+        .filter((item): item is DriveMilesRecord => item !== null)
+    : [];
+  await AsyncStorage.setItem(DRIVE_MILES_KEY, JSON.stringify(records));
+  return records;
+}

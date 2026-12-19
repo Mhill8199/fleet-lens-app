@@ -28,3 +28,10 @@ export async function resetOnboarding(): Promise<void> {
   // fallback does not immediately mark onboarding complete again.
   await AsyncStorage.setItem(ONBOARDING_KEY, ONBOARDING_RESET);
 }
+
+export async function restoreOnboardingComplete(complete: boolean): Promise<void> {
+  await AsyncStorage.setItem(
+    ONBOARDING_KEY,
+    complete ? ONBOARDING_COMPLETE : ONBOARDING_RESET,
+  );
+}

@@ -319,6 +319,16 @@ export async function loadTimeEntries(): Promise<TimeEntry[]> {
   return readEntries();
 }
 
+export async function replaceTimeEntries(raw: unknown): Promise<TimeEntry[]> {
+  const entries = Array.isArray(raw)
+    ? raw
+        .map((item) => normalizeEntry(item))
+        .filter((item): item is TimeEntry => item !== null)
+    : [];
+  await writeEntries(entries);
+  return entries;
+}
+
 export async function loadActiveTimeEntry(): Promise<TimeEntry | null> {
   const entries = await readEntries();
   return findActiveEntry(entries);

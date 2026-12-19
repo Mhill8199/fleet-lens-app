@@ -192,6 +192,16 @@ export async function listPartsRequests(jobId?: string): Promise<PartsRequest[]>
   return jobId ? requests.filter((item) => item.jobId === jobId) : requests;
 }
 
+export async function replacePartsRequests(raw: unknown): Promise<PartsRequest[]> {
+  const requests = Array.isArray(raw)
+    ? raw
+        .map((item) => normalizeRequest(item))
+        .filter((item): item is PartsRequest => item !== null)
+    : [];
+  await writeRequests(requests);
+  return requests;
+}
+
 export async function createPartsRequest(
   packet: RequisitionPacket,
   input: {

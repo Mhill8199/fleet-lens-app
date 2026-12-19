@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 
 import { BulkFluidComplianceFields } from '@/components/BulkFluidComplianceFields';
+import { DataBackupsSection } from '@/components/DataBackupsSection';
 import { WorkspaceModePicker } from '@/components/WorkspaceModePicker';
 import {
   DEFAULT_BULK_FLUID_COMPLIANCE,
@@ -75,6 +76,7 @@ export type HudSettingsFormProps = {
   onResetOnboarding?: () => void;
   onSignOut?: () => void;
   onClearLocalWorkOrders?: () => void;
+  onRestored?: () => void;
   presentation?: HudSettingsPresentation;
 };
 
@@ -134,6 +136,7 @@ export function HudSettingsModal({
   onResetOnboarding,
   onSignOut,
   onClearLocalWorkOrders,
+  onRestored,
 }: HudSettingsModalProps) {
   return (
     <Modal
@@ -154,6 +157,7 @@ export function HudSettingsModal({
           onResetOnboarding={onResetOnboarding}
           onSignOut={onSignOut}
           onClearLocalWorkOrders={onClearLocalWorkOrders}
+          onRestored={onRestored}
           presentation="modal"
         />
       ) : null}
@@ -172,6 +176,7 @@ export function HudSettingsForm({
   onResetOnboarding,
   onSignOut,
   onClearLocalWorkOrders,
+  onRestored,
   presentation = 'modal',
 }: HudSettingsFormProps) {
   const [settings, setSettings] = useState<HudSettings>(() =>
@@ -608,6 +613,8 @@ export function HudSettingsForm({
                 ) : null}
               </View>
             ) : null}
+
+            {isScreen ? <DataBackupsSection onRestored={onRestored} /> : null}
 
             {onClearLocalWorkOrders ? (
               <View style={[styles.card, styles.dangerCard]}>

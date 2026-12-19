@@ -70,3 +70,9 @@ export async function saveTechDisplayName(authorName: string): Promise<TechIdent
   await AsyncStorage.setItem(TECH_IDENTITY_KEY, JSON.stringify(next));
   return next;
 }
+
+export async function saveTechIdentity(raw: unknown): Promise<TechIdentity> {
+  const identity = normalizeIdentity(raw);
+  await AsyncStorage.setItem(TECH_IDENTITY_KEY, JSON.stringify(identity));
+  return identity;
+}

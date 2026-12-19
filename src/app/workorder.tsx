@@ -40,6 +40,7 @@ import {
   vehicleLabelFor,
   type DiagnosticJob,
 } from '@/services/localJobs';
+import { printWorkOrderSummary } from '@/services/dataBackup';
 import { loadDriveMiles, type DriveMilesRecord } from '@/services/driveTime';
 import {
   displayNameBadgePrefix,
@@ -431,6 +432,18 @@ export default function WorkOrderScreen() {
     });
   };
 
+  const handlePrintSummary = async () => {
+    if (!activeJob) return;
+    try {
+      await printWorkOrderSummary(activeJob.id);
+    } catch (caught) {
+      Alert.alert(
+        'Print failed',
+        caught instanceof Error ? caught.message : 'Could not print this work order.',
+      );
+    }
+  };
+
   const handleConfirmCloseout = () => {
     if (!activeJob || !closeoutItem) return;
     const check = canCloseLineItem(closeoutItem, activeJob.invoiceParts ?? []);
@@ -556,6 +569,14 @@ export default function WorkOrderScreen() {
           <Text style={styles.secondaryBtnText}>Quote / Billing Summary</Text>
         </TouchableOpacity>
       ) : null}
+      <TouchableOpacity
+        style={styles.secondaryBtn}
+        onPress={() => void handlePrintSummary()}
+        accessibilityRole="button"
+        accessibilityLabel="Print or save PDF summary"
+      >
+        <Text style={styles.secondaryBtnText}>Print / Save PDF Summary</Text>
+      </TouchableOpacity>
       {activeJob.status === 'closed' ? (
         <TouchableOpacity style={styles.secondaryBtn} onPress={handleReopenWorkOrder}>
           <Text style={styles.secondaryBtnText}>Reopen Work Order</Text>
