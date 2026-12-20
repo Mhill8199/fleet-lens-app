@@ -7,6 +7,19 @@ const supabaseAnonKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ?? '';
 
 export const isSupabaseConfigured = Boolean(supabaseUrl && supabaseAnonKey);
 
+function readInitialBrowserHref(): string | null {
+  if (Platform.OS !== 'web') return null;
+  try {
+    if (typeof window === 'undefined') return null;
+    return window.location.href;
+  } catch {
+    return null;
+  }
+}
+
+// Capture the launch URL before the auth client consumes recovery tokens from it.
+export const initialBrowserHref = readInitialBrowserHref();
+
 const webStorage: SupportedStorage = {
   getItem: (key) => {
     try {
@@ -42,7 +55,9 @@ export const supabase = createClient(
       storage: Platform.OS === 'web' ? webStorage : AsyncStorage,
       autoRefreshToken: true,
       persistSession: true,
-      detectSessionInUrl: false,
+      // Native apps have no browser URL to parse. On web, recovery and magic
+      // links land with tokens in the query/hash and must be exchanged here.
+      detectSessionInUrl: Platform.OS === 'web',
     },
   },
 );

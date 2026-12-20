@@ -21,7 +21,7 @@ export default function RootLayout() {
 }
 
 function RootNavigator() {
-  const { session, loading } = useAuth();
+  const { session, loading, passwordRecovery } = useAuth();
 
   useEffect(() => {
     if (!loading) {
@@ -49,7 +49,10 @@ function RootNavigator() {
         headerShadowVisible: false,
       }}
     >
-      <Stack.Protected guard={Boolean(session)} redirectTo="sign-in">
+      <Stack.Protected
+        guard={Boolean(session) && !passwordRecovery}
+        redirectTo={passwordRecovery ? 'reset-password' : 'sign-in'}
+      >
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen
           name="workorder"
@@ -76,7 +79,10 @@ function RootNavigator() {
           }}
         />
       </Stack.Protected>
-      <Stack.Protected guard={!session}>
+      <Stack.Protected guard={passwordRecovery}>
+        <Stack.Screen name="reset-password" options={{ headerShown: false }} />
+      </Stack.Protected>
+      <Stack.Protected guard={!session && !passwordRecovery}>
         <Stack.Screen name="sign-in" options={{ headerShown: false }} />
       </Stack.Protected>
     </Stack>
