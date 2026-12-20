@@ -15,11 +15,14 @@ import {
 import { BulkFluidComplianceFields } from '@/components/BulkFluidComplianceFields';
 import { DataBackupsSection } from '@/components/DataBackupsSection';
 import { WorkspaceModePicker } from '@/components/WorkspaceModePicker';
+import { normalizeBulkFluidCompliance } from '@/services/bulkFluids';
 import {
-  DEFAULT_BULK_FLUID_COMPLIANCE,
-  normalizeBulkFluidCompliance,
-  type BulkFluidCompliance,
-} from '@/services/bulkFluids';
+  DEFAULT_HUD_SETTINGS,
+  type HudAutoDimTimer,
+  type HudDisplayMode,
+  type HudSettings,
+  type HudTextSize,
+} from '@/services/hudSettings';
 import {
   DEFAULT_SCAN_SOURCE,
   SCAN_SOURCE_OPTIONS,
@@ -27,41 +30,20 @@ import {
 } from '@/services/scanPreferences';
 import { DEFAULT_DISPLAY_NAME } from '@/services/techIdentity';
 import {
-  DEFAULT_WORKSPACE_MODE,
   asksBulkFluidsQuestion,
   displayNameFieldLabel,
   normalizeWorkspaceMode,
   type WorkspaceMode,
 } from '@/services/workspaceMode';
 
-export type HudDisplayMode = 'mono-green' | 'high-contrast-white';
-export type HudTextSize = 'standard' | 'large';
-export type HudAutoDimTimer = 'off' | '15s' | '30s' | '60s' | '2m';
-export type { WorkspaceMode };
-
-export type HudSettings = {
-  displayMode: HudDisplayMode;
-  textSize: HudTextSize;
-  autoDimTimer: HudAutoDimTimer;
-  rokidRv101Connected: boolean;
-  workspaceMode: WorkspaceMode;
-  hourlyRate: number;
-  travelRate: number;
-  carriesBulkFluids: boolean;
-  bulkFluidCompliance: BulkFluidCompliance;
+export type {
+  HudAutoDimTimer,
+  HudDisplayMode,
+  HudSettings,
+  HudTextSize,
+  WorkspaceMode,
 };
-
-export const DEFAULT_HUD_SETTINGS: HudSettings = {
-  displayMode: 'mono-green',
-  textSize: 'standard',
-  autoDimTimer: '30s',
-  rokidRv101Connected: false,
-  workspaceMode: DEFAULT_WORKSPACE_MODE,
-  hourlyRate: 145,
-  travelRate: 85,
-  carriesBulkFluids: false,
-  bulkFluidCompliance: DEFAULT_BULK_FLUID_COMPLIANCE,
-};
+export { DEFAULT_HUD_SETTINGS };
 
 export type HudSettingsPresentation = 'modal' | 'screen';
 

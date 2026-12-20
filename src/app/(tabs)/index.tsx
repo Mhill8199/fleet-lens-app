@@ -1,6 +1,8 @@
-import { router, useFocusEffect } from 'expo-router';
+import { Link, router, useFocusEffect } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Platform,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -11,9 +13,9 @@ import {
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ActiveTimerBanner } from '@/components/ActiveTimerBanner';
-import { type HudSettings } from '@/components/HudSettingsModal';
 import { OnboardingFlow } from '@/components/OnboardingFlow';
 import type { TimeTagSelection } from '@/components/TimeTagSheet';
+import { type HudSettings } from '@/services/hudSettings';
 import {
   chassisVinFor,
   engineSerialFor,
@@ -197,20 +199,29 @@ export default function WorkOrdersDashboard() {
 
   return (
     <SafeAreaView style={styles.container} edges={['bottom', 'left', 'right']}>
-      <View style={[styles.headerRow, { paddingTop: Math.max(insets.top, 8) }]}>
+      <View
+        style={[
+          styles.headerRow,
+          {
+            paddingTop:
+              Platform.OS === 'web' ? 88 : Math.max(insets.top, 8),
+          },
+        ]}
+      >
         <View style={styles.headerCopy}>
           <Text style={styles.brand}>SOLIS NOIR • FLEET LENS</Text>
           <Text style={styles.title}>Work Orders</Text>
         </View>
-        <TouchableOpacity
-          onPress={() => router.push('/settings')}
-          accessibilityRole="button"
-          accessibilityLabel="Open settings"
-          style={styles.gearBtn}
-          hitSlop={8}
-        >
-          <Text style={styles.gearIcon}>⚙</Text>
-        </TouchableOpacity>
+        <Link href="/settings" asChild>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Open settings"
+            style={styles.gearBtn}
+            hitSlop={8}
+          >
+            <Text style={styles.gearIcon}>⚙</Text>
+          </Pressable>
+        </Link>
       </View>
 
       <ActiveTimerBanner
@@ -336,6 +347,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingBottom: 8,
     gap: 12,
+    zIndex: 20,
   },
   headerCopy: { flex: 1, gap: 2 },
   brand: { color: '#D4AF37', fontSize: 11, fontWeight: '700', letterSpacing: 1.5 },
@@ -350,6 +362,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: '#131922',
+    zIndex: 30,
+    cursor: 'pointer',
   },
   gearIcon: { color: '#D4AF37', fontSize: 22, lineHeight: 24 },
   scroll: { padding: 20, gap: 14, paddingBottom: 120 },

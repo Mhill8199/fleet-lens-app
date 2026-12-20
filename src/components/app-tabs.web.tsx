@@ -48,8 +48,8 @@ export function TabButton({ children, isFocused, ...props }: TabButtonProps) {
 
 export function CustomTabList(props: TabListProps) {
   return (
-    <View {...props} style={styles.tabListContainer}>
-      <View style={styles.innerContainer}>
+    <View {...props} pointerEvents="box-none" style={styles.tabListContainer}>
+      <View pointerEvents="auto" style={styles.innerContainer}>
         <ThemedText type="smallBold" style={styles.brandText}>
           Fleet Lens
         </ThemedText>
@@ -68,6 +68,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     flexDirection: 'row',
+    zIndex: 10,
   },
   innerContainer: {
     paddingVertical: Spacing.two,

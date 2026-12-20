@@ -1,4 +1,4 @@
-import type { HudSettings } from '@/components/HudSettingsModal';
+import type { HudSettings } from '@/services/hudSettings';
 import {
   DEFAULT_BULK_FLUID_COMPLIANCE,
   normalizeBulkFluidCompliance,

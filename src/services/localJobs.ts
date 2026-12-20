@@ -3,7 +3,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   DEFAULT_HUD_SETTINGS,
   type HudSettings,
-} from '@/components/HudSettingsModal';
+} from '@/services/hudSettings';
 import { normalizeBulkFluidCompliance } from '@/services/bulkFluids';
 import {
   EMPTY_BUILD_SPEC,
